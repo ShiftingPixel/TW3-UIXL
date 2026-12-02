@@ -1,0 +1,31 @@
+// The version resource of UIXL.dll and uixl-cli.exe: Windows shows it under Properties > Details. The numbers come
+// from version.hpp, the one place for the version.
+#include "version.hpp"
+
+#define UIXL_VERSION_NUMBERS UIXL_VERSION_MAJOR, UIXL_VERSION_MINOR, UIXL_VERSION_PATCH, 0
+
+1 VERSIONINFO
+FILEVERSION UIXL_VERSION_NUMBERS
+PRODUCTVERSION UIXL_VERSION_NUMBERS
+FILEFLAGSMASK 0x3F
+FILEFLAGS 0
+FILEOS 0x40004
+FILETYPE 0x2
+FILESUBTYPE 0
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "UIXL - UI framework for The Witcher 3"
+            VALUE "FileVersion", UIXL_VERSION
+            VALUE "ProductName", "UIXL"
+            VALUE "ProductVersion", UIXL_VERSION
+            VALUE "LegalCopyright", "ShiftingPixel"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

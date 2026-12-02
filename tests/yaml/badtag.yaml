@@ -1,0 +1,5 @@
+swf:
+  hud:
+    class:
+      A:
+        m: !append x

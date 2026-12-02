@@ -1,0 +1,229 @@
+package uixl
+{
+	import flash.display.DisplayObject;
+	import flash.display.DisplayObjectContainer;
+	import flash.events.Event;
+	import flash.events.MouseEvent;
+	import flash.events.EventPhase;
+	import flash.utils.getDefinitionByName;
+
+	/**
+	 * The game's input (CLIK InputEvent: keyboard and gamepad) for a mod's own elements.
+	 *
+	 * Where to listen: input goes InputDelegate -> FocusHandler -> the focused component -> the stage; without a
+	 * focused component the stage itself is the target, and a capture listener sees nothing. listen() hangs one
+	 * listener on the stage for the capture phase and one for the target phase (that one only acts at the target), so
+	 * every event arrives once, before the game's own listeners (priority 1000; the inventory listens on the stage at 0).
+	 *
+	 *   var stop:Function = Input.listen(menu.stage, function(e:Object):void {
+	 *       var i:Object = Input.read(e);
+	 *       if (i.nav == Input.BACK && i.up) { Input.consume(e); close(); }
+	 *   });
+	 *
+	 * read() gives every event the same shape, whatever the device:
+	 *   nav     LEFT, RIGHT, UP, DOWN, PRESS (A, Enter, Space), BACK (B, Escape) or null; the raw code is in navCode
+	 *   down    pressed now; up: let go; repeat: held and repeated by the game
+	 *   pad     from the gamepad; code: the key code (keyboard)
+	 */
+	public class Input
+	{
+		public static const LEFT:String = "left";
+		public static const RIGHT:String = "right";
+		public static const UP:String = "up";
+		public static const DOWN:String = "down";
+		public static const PRESS:String = "press";
+		public static const BACK:String = "back";
+
+		public static const PRIORITY:int = 1000;
+
+		/** fn(event) for every input event on the stage; returns a function that stops listening */
+		public static function listen(stage:Object, fn:Function, priority:int = 1000):Function
+		{
+			var type:String = eventType();
+			if (!stage || !type) return function():void {};
+			var atTarget:Function = function(e:Event):void { if (e.eventPhase == EventPhase.AT_TARGET) safe(fn, e); };
+			var capture:Function = function(e:Event):void { safe(fn, e); };
+			stage.addEventListener(type, capture, true, priority, false);
+			stage.addEventListener(type, atTarget, false, priority, false);
+			return function():void {
+				stage.removeEventListener(type, capture, true);
+				stage.removeEventListener(type, atTarget, false);
+			};
+		}
+
+		/**
+		 * listen() on d's stage for as long as d is on the stage (also when d gets there later, and again after it came
+		 * back). Returns a function that stops it.
+		 */
+		public static function listenFor(d:DisplayObject, fn:Function, priority:int = 1000):Function
+		{
+			var stop:Function = null;
+			var on:Function = function(e:Event = null):void { if (!stop && d.stage) stop = listen(d.stage, fn, priority); };
+			var off:Function = function(e:Event = null):void { if (stop != null) stop(); stop = null; };
+			d.addEventListener(Event.ADDED_TO_STAGE, on, false, 0, false);
+			d.addEventListener(Event.REMOVED_FROM_STAGE, off, false, 0, false);
+			on();
+			return function():void {
+				off();
+				d.removeEventListener(Event.ADDED_TO_STAGE, on);
+				d.removeEventListener(Event.REMOVED_FROM_STAGE, off);
+			};
+		}
+
+		/**
+		 * fn(event) for every input event of this UI file before anything of it sees it (on CLIK's InputDelegate): for
+		 * text entry. Consume what you take. The menu's frame (panel_common) gets the keys through a delegate of its own;
+		 * so capture() sends OnUixlCapture to the menu's script, and uixl.ws turns off the menus' OnInputHandled, the
+		 * frame's hotkeys and the navigation meanwhile (until the menu closes at the latest).
+		 *
+		 * Returns stop(now:Boolean = false): stop() waits for the release of the keys pressed during the capture, as the
+		 * game acts on a release (Escape would close the menu), consuming everything meanwhile without calling fn;
+		 * stop(true) ends at once.
+		 */
+		public static function capture(fn:Function, priority:int = 5000):Function
+		{
+			var type:String = eventType();
+			var delegate:Object = null;
+			try { delegate = (def("scaleform.clik.managers.InputDelegate") as Object).getInstance(); } catch (e:*) {}
+			if (!delegate || !type) return function(now:Boolean = false):void {};
+			var menu:Object = null;
+			try { menu = delegate.stage.getChildAt(0); } catch (e:*) {}   // the menu (the movie's root) speaks to its script
+			var held:Object = {};
+			var count:int = 0;
+			var ending:Boolean = false;
+			var done:Boolean = false;
+			var finish:Function = function():void {
+				if (done) return;
+				done = true;
+				delegate.removeEventListener(type, f);
+				if (menu) Data.call(menu, "OnUixlCapture", false);
+			};
+			var f:Function = function(e:Event):void {
+				var i:Object = read(e);
+				var key:String = i.pad + ":" + i.code;
+				if (i.down && !held[key]) { held[key] = true; count++; if (!ending && !i.pad && i.code == 20) caps = !caps; }
+				else if (i.up && held[key]) { delete held[key]; count--; }
+				if (!ending) safe(fn, e);
+				else { consume(e); if (count <= 0) finish(); }
+			};
+			delegate.addEventListener(type, f, false, priority, false);
+			if (menu) Data.call(menu, "OnUixlCapture", true);
+			return function(now:Boolean = false):void {
+				ending = true;
+				if (now || count <= 0) finish();
+			};
+		}
+
+		/**
+		 * Caps Lock as far as UIXL knows: Scaleform's Keyboard.capsLock gives nothing, so its presses are counted while a
+		 * capture() runs, from off. On before, or pressed while nothing captured: the wrong way round.
+		 */
+		public static function get capsLock():Boolean
+		{
+			return caps;
+		}
+
+		/**
+		 * The character a key types (keyboard only, read() of the event), or null: letters (capital with Shift or
+		 * capsLock, not both), digits, the number pad, space and minus (US layout). Space is " ", although its nav is
+		 * PRESS: text entry checks char() before nav.
+		 */
+		public static function char(i:Object):String
+		{
+			if (!i || i.pad) return null;
+			var code:int = i.code;
+			if (code >= 65 && code <= 90) return String.fromCharCode(Boolean(i.shift) != caps ? code : code + 32);
+			if (code >= 48 && code <= 57) return String.fromCharCode(code);
+			if (code >= 96 && code <= 105) return String.fromCharCode(code - 48);
+			if (code == 32) return " ";
+			if (code == 189 || code == 109) return "-";
+			return null;
+		}
+
+		/** the key is Backspace (keyboard) */
+		public static function isBackspace(i:Object):Boolean
+		{
+			return i && !i.pad && i.code == 8;
+		}
+
+		/**
+		 * fn() when the mouse is pressed anywhere outside d (to end an edit or close a popup). Returns a function that
+		 * stops listening.
+		 */
+		public static function clickOutside(d:DisplayObject, fn:Function):Function
+		{
+			var stage:Object = d ? d.stage : null;
+			if (!stage) return function():void {};
+			var f:Function = function(e:MouseEvent):void {
+				var t:DisplayObject = e.target as DisplayObject;
+				if (t && (t == d || (d is DisplayObjectContainer && (d as DisplayObjectContainer).contains(t)))) return;
+				safe(fn, e);
+			};
+			stage.addEventListener(MouseEvent.MOUSE_DOWN, f, false, 0, false);
+			return function():void { stage.removeEventListener(MouseEvent.MOUSE_DOWN, f); };
+		}
+
+		/** the event in one shape (see above); an event that is not an input event gives nav null and down false */
+		public static function read(event:Object):Object
+		{
+			var out:Object = {nav: null, navCode: null, code: 0, down: false, up: false, repeat: false, pad: false, shift: false};
+			var d:Object = event ? event.details : null;
+			if (!d) return out;
+			var value:Object = def("scaleform.clik.constants.InputValue");
+			var nav:Object = def("scaleform.clik.constants.NavigationCode");
+			var n:String = d.navEquivalent ? String(d.navEquivalent) : null;
+			out.navCode = n;
+			out.code = int(d.code);
+			out.pad = d.fromJoystick == true;
+			out.shift = d.shiftKey == true;
+			if (value)
+			{
+				out.down = d.value == value.KEY_DOWN;
+				out.up = d.value == value.KEY_UP;
+				out.repeat = d.value == value.KEY_HOLD;
+			}
+			if (nav && n)
+			{
+				if (n == nav.LEFT) out.nav = LEFT;
+				else if (n == nav.RIGHT) out.nav = RIGHT;
+				else if (n == nav.UP) out.nav = UP;
+				else if (n == nav.DOWN) out.nav = DOWN;
+				else if (n == nav.GAMEPAD_A || n == nav.ENTER) out.nav = PRESS;
+				else if (n == nav.GAMEPAD_B || n == nav.ESCAPE) out.nav = BACK;
+			}
+			if (!out.nav && !out.pad)
+			{
+				if (out.code == 13) out.nav = PRESS;
+				else if (out.code == 27) out.nav = BACK;
+			}
+			return out;
+		}
+
+		/** the game does not act on the event any more (handled, no further listeners) */
+		public static function consume(event:Object):void
+		{
+			if (!event) return;
+			try { event.handled = true; } catch (e:*) {}
+			if (event is Event) (event as Event).stopImmediatePropagation();
+		}
+
+		private static var caps:Boolean = false;
+
+		private static function safe(fn:Function, e:Event):void
+		{
+			try { fn.length == 0 ? fn() : fn(e); } catch (err:*) { Log.report("Input: the function failed: " + String(err), e.target); }
+		}
+
+		private static function eventType():String
+		{
+			var ie:Object = def("scaleform.clik.events.InputEvent");
+			return ie ? String(ie.INPUT) : null;
+		}
+
+		internal static function def(name:String):Object
+		{
+			try { return getDefinitionByName(name); } catch (e:*) {}
+			return null;
+		}
+	}
+}

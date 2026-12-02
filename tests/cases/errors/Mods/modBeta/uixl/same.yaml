@@ -1,0 +1,4 @@
+# the same classes as modAlpha's code
+$code: beta.swf
+swf:
+  hud: {class: {red.game.witcher3.hud.Hud: {configUI: !after mods.uixltesta.TestA.afterHudConfig}}}

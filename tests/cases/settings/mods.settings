@@ -1,0 +1,11 @@
+[modBeta]
+Enabled=1
+Priority=1
+
+[modAlpha]
+Enabled=1
+Priority=2
+
+[modGamma]
+Enabled=0
+Priority=0

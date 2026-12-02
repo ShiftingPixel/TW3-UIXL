@@ -1,0 +1,241 @@
+"""The build at game start (plan phase 10): uixl-cli build on test mods, the game from tools/paths.py.
+
+Checks: the hooked file is in the output bundle and reads back with the runtime and the mods' code (read through
+uixl-cli itself, as a mod folder of its own); a second build without changes keeps the output (and is fast); a
+changed YAML rebuilds; "*" goes into every file that defines the class; a mod's whole copy of the file is the base;
+with no hooks left the output has no content.
+"""
+import os
+import shutil
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, ROOT)
+sys.path.insert(0, HERE)
+from tools import paths  # noqa: E402
+import test_cases  # noqa: E402
+import test_redswf  # noqa: E402
+
+
+
+def wrapped_in_game(ws: str) -> list[str]:
+    """every @wrapMethod(Class) function Name of uixl.ws: the game's scripts have the class, with Name in its file"""
+    import re
+    root = os.path.join(paths.GAME, "content", "content0", "scripts")
+    if not os.path.isdir(root):
+        return []
+    texts = {}
+    for d, _, files in os.walk(root):
+        for n in files:
+            if n.endswith(".ws"):
+                texts[os.path.join(d, n)] = open(os.path.join(d, n), encoding="utf-8", errors="replace").read()
+    p = []
+    for cls, name in re.findall(r"@wrapMethod\((\w+)\)\s*\n\s*(?:timer\s+)?function\s+(\w+)", ws):
+        hit = [t for t in texts.values() if re.search(r"\bclass\s+" + cls + r"\b", t)]
+        if not hit:
+            p.append(f"uixl.ws wraps {cls}.{name}: the game has no class {cls}")
+        elif not any(re.search(r"(event|function)\s+" + name + r"\s*\(", t) for t in hit):
+            p.append(f"uixl.ws wraps {cls}.{name}: not in the file of class {cls}")
+    return p
+
+
+def build(mods: str, out: str, force: bool = False, settings: str = "", modio: str = "") -> tuple[subprocess.CompletedProcess, float]:
+    args = [paths.CLI, "build", "--mods", mods, "--out", out] + (["--force"] if force else [])
+    args += ["--settings", settings] if settings else []
+    args += ["--modio", modio or os.path.join(paths.WORK, "build", "no-modio")]
+    t = time.time()
+    r = subprocess.run(args, capture_output=True, text=True)
+    return r, time.time() - t
+
+
+def classes_from_output(out: str, file: str = "hud") -> str:
+    """the classes of a file of the output, read as the game would (the output as the only mod)"""
+    check = os.path.join(paths.WORK, "build", "check")
+    shutil.rmtree(check, ignore_errors=True)
+    shutil.copytree(os.path.join(out, "content"), os.path.join(check, "modOutput", "content"))
+    r = subprocess.run([paths.CLI, "classes", file, "--mods", check], capture_output=True, text=True)
+    return r.stdout + r.stderr
+
+
+def run() -> list[str]:
+    if not paths.GAME:
+        return ["the game was not found"]
+    p: list[str] = []
+    work = os.path.join(paths.WORK, "build")
+    shutil.rmtree(work, ignore_errors=True)
+    os.makedirs(work)
+    test_cases.output("order")   # makes the case with its .swf files in the work folder
+    mods = os.path.join(work, "Mods")
+    shutil.copytree(os.path.join(paths.WORK, "cases", "order", "Mods"), mods)
+    out = os.path.join(work, "out")
+
+    r, _ = build(mods, out)
+    if r.returncode or "files written: 1" not in r.stdout or "(base: the game)" not in r.stdout:
+        return [f"build failed: {r.stdout}{r.stderr}"]
+    c = classes_from_output(out)
+    for want in ("from modOutput", "uixl.Hooks", "mods.uixltesta.TestA", "mods.uixltestb.TestB", "red.game.witcher3.hud.Hud "):
+        if want not in c:
+            p.append(f"the output's hud.redswf lacks {want!r}")
+    for f in ("uixl.stamp", "uixl_report.txt", os.path.join("content", "blob0.bundle"), os.path.join("content", "metadata.store")):
+        if not os.path.isfile(os.path.join(out, f)):
+            p.append(f"the output lacks {f}")
+
+    r, secs = build(mods, out)
+    if "nothing changed" not in r.stdout:
+        p.append(f"a second build without changes did not keep the output: {r.stdout.strip()[:300]}")
+    elif secs > 1:
+        p.append(f"a build without changes took {secs:.2f}s (goal: under 1s)")
+
+    # ItemXL's output, rewritten at each of its builds, does not make UIXL build again (game test T2)
+    ix = os.path.join(mods, "mod00000_ItemXL", "content")
+    os.makedirs(ix)
+    with open(os.path.join(ix, "blob0.bundle"), "wb") as f:
+        f.write(b"x")
+    r, _ = build(mods, out)
+    if "nothing changed" not in r.stdout:
+        p.append("a new mod00000_ItemXL bundle made UIXL build again")
+
+    yaml = os.path.join(mods, "modBeta", "uixl", "hooks.yaml")
+    os.utime(yaml, (time.time() + 5, time.time() + 5))
+    r, _ = build(mods, out)
+    if "nothing changed" in r.stdout or "files written: 1" not in r.stdout:
+        p.append("a changed YAML did not rebuild")
+
+    # a mod with its own copy of hud.redswf: that copy is the base
+    whole = os.path.join(work, "loose", *r"gameplay\gui_new\swf\hud\hud.redswf".split("\\"))
+    os.makedirs(os.path.dirname(whole))
+    shutil.copy(test_redswf.extract_sample(), whole)
+    subprocess.run([paths.CLI, "pack-content", os.path.join(work, "loose"), os.path.join(mods, "modAWholeHud", "content")],
+                   capture_output=True, check=True)
+    r, _ = build(mods, out)
+    if "(base: modAWholeHud)" not in r.stdout:
+        p.append("a mod's own hud.redswf is not the base: " + r.stdout[-400:])
+    if "changed this method" in r.stdout:
+        p.append("a whole-file mod with the game's own hud.redswf counts as changed")
+    # that mod listed in mods.settings, UIXL's output not: the game would read the mod's file
+    settings = os.path.join(work, "mods.settings")
+    with open(settings, "w", encoding="utf-8") as f:
+        f.write("[modAWholeHud]\nEnabled=1\nPriority=0\n")
+    r, _ = build(mods, out, settings=settings)
+    if "modAWholeHud replaces" not in r.stdout:
+        p.append("no warning for a mod listed in mods.settings that replaces a hooked file")
+    with open(settings, "a", encoding="utf-8") as f:
+        f.write("[mod00000_UIXL]\nEnabled=1\nPriority=-1\n")
+    r, _ = build(mods, out, settings=settings)
+    if "modAWholeHud replaces" in r.stdout:
+        p.append("the warning about mods.settings stays with UIXL's output listed first")
+    # the same priority: the names decide, and mod00000_UIXL comes before modAWholeHud (phase 18)
+    with open(settings, "w", encoding="utf-8") as f:
+        f.write("[modAWholeHud]\nEnabled=1\nPriority=0\n[mod00000_UIXL]\nEnabled=1\nPriority=0\n")
+    r, _ = build(mods, out, settings=settings)
+    if "modAWholeHud replaces" in r.stdout:
+        p.append("the same priority: UIXL's output should win by its name")
+
+    # Smooth UI's merger took UIXL's output as its copy (phase 18): UIXL would hook it again
+    package = os.path.join(mods, "mod0000_SmoothUI_MergedPatches")
+    shutil.copytree(os.path.join(out, "content"), os.path.join(package, "content"),
+                    ignore=shutil.ignore_patterns("scripts"))
+    with open(settings, "w", encoding="utf-8") as f:
+        f.write("[mod0000_SmoothUI_MergedPatches]\nEnabled=1\nPriority=0\n")
+    r, _ = build(mods, out, settings=settings)
+    if "(base: mod0000_SmoothUI_MergedPatches)" in r.stdout or "Smooth UI's merger patched UIXL's output" not in r.stdout:
+        p.append("the merger's copy of UIXL's output as the base is not explained: " + r.stdout[-400:])
+    # a mod.io mod with hud.redswf (phase 18): it loads before every mod in Mods
+    modio = os.path.join(work, "modio", "123", "content")
+    os.makedirs(modio)
+    shutil.copy(os.path.join(package, "content", "blob0.bundle"), modio)
+    shutil.rmtree(package)
+    r, _ = build(mods, out, modio=os.path.join(work, "modio"))
+    if "a mod.io mod changes" not in r.stdout:
+        p.append("no warning for a mod.io mod with a hooked file: " + r.stdout[-300:])
+
+    # "*": every file that defines the class
+    star = os.path.join(mods, "modBeta", "uixl", "hooks.yaml")
+    with open(star, "a", encoding="utf-8") as f:
+        f.write("  \"*\":\n    class:\n      red.game.witcher3.hud.modules.HudModuleBase:\n"
+                "        configUI: !after mods.uixltestb.TestB.afterHudConfig\n")
+    r, _ = build(mods, out)
+    n = next((int(l.split(":")[1]) for l in r.stdout.splitlines() if l.startswith("files written:")), 0)
+    if n < 20 or r.returncode:
+        p.append(f"\"*\" on HudModuleBase: {n} files written, expected about 30; {r.stdout[-400:]}")
+
+    # phase 16b: places inside a method and !override, checked against the file; errors name what is there
+    inner = os.path.join(mods, "modBeta", "uixl", "inner.yaml")
+    with open(inner, "w", encoding="utf-8") as f:
+        f.write("$code: beta.swf\nswf:\n  hud:\n    class:\n      red.game.witcher3.hud.Hud:\n"
+                "        configUI call dispatchEvnt: !before mods.uixltestb.TestB.beforeHudConfig\n"
+                "        configUI const 12345: !set 1\n"
+                "        override nope: !after mods.uixltestb.TestB.afterHudConfig\n"
+                "        override configUI: !after mods.uixltestb.TestB.afterHudConfig\n")
+    r, _ = build(mods, out)
+    for want in ("no call dispatchEvnt in it; did you mean dispatchEvent?", "no const 12345 in it; its constants:",
+                 "no base class of red.game.witcher3.hud.Hud in hud has a method nope",
+                 "defines configUI itself; use the key 'configUI'"):
+        if want not in r.stdout:
+            p.append(f"phase 16b checks: expected {want!r}; " + r.stdout.split("ERRORS:")[-1][:600])
+    with open(inner, "w", encoding="utf-8") as f:
+        f.write("$code: beta.swf\nswf:\n  hud:\n    class:\n      red.game.witcher3.hud.Hud:\n"
+                "        configUI call dispatchEvent: !before mods.uixltestb.TestB.beforeHudConfig\n"
+                "        \"configUI const 'OnConfigUI'\": !set 'OnConfigUI2'\n"
+                "        override onCoreInit: !after mods.uixltestb.TestB.afterHudConfig\n")
+    r, _ = build(mods, out)
+    if r.returncode or "ERRORS: 0" not in r.stdout:
+        p.append("phase 16b: a valid call, const and override do not build: " + r.stdout[-600:])
+    os.remove(inner)
+
+    # a damaged hud.redswf as the base (phase 19): an error for hud, the other files are still written
+    loose = os.path.join(work, "broken", *r"gameplay\gui_new\swf\hud\hud.redswf".split("\\"))
+    os.makedirs(os.path.dirname(loose))
+    with open(test_redswf.extract_sample(), "rb") as f:
+        data = f.read()
+    with open(loose, "wb") as f:
+        f.write(data[:len(data) // 2])
+    subprocess.run([paths.CLI, "pack-content", os.path.join(work, "broken"), os.path.join(mods, "modABrokenHud", "content")],
+                   capture_output=True, check=True)
+    r, _ = build(mods, out)
+    m = next((int(l.split(":")[1]) for l in r.stdout.splitlines() if l.startswith("files written:")), 0)
+    if m != n - 1 or "hud" not in r.stdout.split("ERRORS:")[-1].split("WARNINGS:")[0]:
+        p.append(f"a damaged base of hud: {m} files written (expected {n - 1}) and an error for hud; {r.stdout[-400:]}")
+    shutil.rmtree(os.path.join(mods, "modABrokenHud"))
+    build(mods, out)
+
+    # the WitcherScript part (phase 17): the native, the four UI script classes, the hint (none without errors)
+    ws_path = os.path.join(out, "content", "scripts", "local", "uixl.ws")
+    ws = open(ws_path, encoding="utf-8").read() if os.path.isfile(ws_path) else ""
+    for want in ("import function UIXL_Log(text : string) : bool;", "@addMethod(CR4ScriptedHud)", "@addMethod(CR4Menu)",
+                 "@addMethod(CR4Popup)", "@addMethod(CR4HudModuleBase)", "event OnUixlLog(text : string)",
+                 'function UIXL_BuildProblems() : string { return ""; }', "event OnUixlCapture(on : bool)",
+                 "@wrapMethod(CR4CommonMenu)\nfunction OnInputHandled(", "@wrapMethod(CR4InventoryMenu)\nfunction OnInputHandled(",
+                 "@wrapMethod(CR4MenuPopup)\nfunction OnInputHandled(", "@wrapMethod(CR4CommonMenu)\nfunction OnHotkeyTriggered("):
+        if want not in ws:
+            p.append(f"uixl.ws lacks {want!r}")
+    p += wrapped_in_game(ws)
+    # with an error: the hint names it
+    bad = os.path.join(mods, "modBeta", "uixl", "bad.yaml")
+    with open(bad, "w", encoding="utf-8") as f:
+        f.write("swf:\n  hud:\n    class:\n      red.game.witcher3.hud.Hud:\n        nope: !after mods.x.Y.z\n")
+    build(mods, out)
+    ws = open(ws_path, encoding="utf-8").read() if os.path.isfile(ws_path) else ""
+    if "error(s)" not in ws:
+        p.append("uixl.ws: no hint after a build with errors")
+    os.remove(bad)
+
+    # no hooks left: no hooked files, only UIXL's script
+    for m in ("modAlpha", "modBeta"):
+        shutil.rmtree(os.path.join(mods, m, "uixl"))
+    r, _ = build(mods, out)
+    if os.path.exists(os.path.join(out, "content", "blob0.bundle")):
+        p.append("with no hooks left the output still has hooked files")
+    if "files written: 0" not in r.stdout:
+        p.append("with no hooks left: " + r.stdout[-300:])
+    return p
+
+
+if __name__ == "__main__":
+    probs = run()
+    for x in probs:
+        print("FAIL " + x)
+    sys.exit(1 if probs else 0)

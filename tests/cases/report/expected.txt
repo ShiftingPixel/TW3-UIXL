@@ -1,0 +1,38 @@
+order: modAlpha, modBeta
+code modAlpha: uixl\alpha.swf: 1 blocks, classes 2, functions 6
+code modBeta: uixl\beta.swf: 1 blocks, classes 1, functions 4
+hook hud red.game.witcher3.hud.states.StateMachine. !access  (modAlpha: uixl\hooks.yaml)
+hook hud red.game.witcher3.hud.Hud.configUI !replace mods.uixltesta.TestA.afterHudConfig (modAlpha: uixl\hooks.yaml)
+hook hud red.game.witcher3.hud.Hud.uixlAlphaReady !add mods.uixltesta.TestA.afterHudConfig (modAlpha: uixl\hooks.yaml)
+hook hud red.game.witcher3.hud.HudModuleManager.FindModuleByName !wrap mods.uixltesta.TestA.wrapFind (modAlpha: uixl\hooks.yaml)
+hook hud red.game.witcher3.hud.Hud.configUI !replace mods.uixltestb.TestB.afterHudConfig (modBeta: uixl\hooks.yaml)
+hook hud red.game.witcher3.hud.modules.HudModuleBase.configUI !after mods.uixltestb.TestB.afterHudConfig (modBeta: uixl\hooks.yaml)
+exit 0
+--- build: exit 0
+
+mods with UIXL files, chain order (winner first): modAlpha, modBeta
+
+files written: 1
+  hud  gameplay\gui_new\swf\hud\hud.redswf  (base: the game)
+    red.game.witcher3.hud.states.StateMachine  (uixl.Access)
+      modAlpha
+    red.game.witcher3.hud.Hud.configUI
+      modAlpha  !replace  mods.uixltesta.TestA.afterHudConfig
+      modBeta  !replace  mods.uixltestb.TestB.afterHudConfig
+    red.game.witcher3.hud.Hud.uixlAlphaReady
+      modAlpha  !add  mods.uixltesta.TestA.afterHudConfig
+    red.game.witcher3.hud.HudModuleManager.FindModuleByName
+      modAlpha  !wrap  mods.uixltesta.TestA.wrapFind
+    red.game.witcher3.hud.modules.HudModuleBase.configUI
+      modBeta  !after  mods.uixltestb.TestB.afterHudConfig
+
+left out (mods with errors): 0
+
+CONFLICTS: 1
+  red.game.witcher3.hud.Hud.configUI is replaced by modAlpha and modBeta; modBeta's replace is left out
+
+ERRORS: 0
+
+WARNINGS: 2
+  modAlpha: uixl\hooks.yaml: red.game.witcher3.hud.states.StateMachine is defined in 30 other file(s) too (first: hud_anchors); only hud's copy is hooked. Where another file's copy is used, the hook does not run; to hook every copy, put the class under "*" instead of hud
+  modBeta: uixl\hooks.yaml: red.game.witcher3.hud.modules.HudModuleBase is defined in 30 other file(s) too (first: hud_anchors); only hud's copy is hooked. Where another file's copy is used, the hook does not run; to hook every copy, put the class under "*" instead of hud

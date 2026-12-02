@@ -1,0 +1,9 @@
+order: modAlpha, modBeta
+code modAlpha: uixl\alpha.swf: 1 blocks, classes 2, functions 6
+hook hud red.game.witcher3.hud.Hud.configUI !after mods.uixltesta.TestA.afterHudConfig (modAlpha: uixl\cond.yaml (document 1))
+hook * red.game.witcher3.hud.modules.HudModuleBase.configUI !after mods.uixltesta.TestA.afterModuleConfig (modAlpha: uixl\cond.yaml (document 3))
+report [if] modAlpha: uixl\cond.yaml (document 2): skipped, its $if does not hold
+error modAlpha: uixl\cond.yaml (document 4): needs modMissing (not installed or disabled); this document is skipped
+error modAlpha: uixl\cond.yaml (document 5): $if: unknown condition 'item' (mod, not, any)
+error modAlpha: uixl\cond.yaml (document 6): does not work with modBeta (installed and enabled), says its $incompatible; modAlpha is left out. Remove or disable one of them
+exit 1

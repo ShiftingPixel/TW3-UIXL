@@ -1,0 +1,8 @@
+# UIXL example: items worth carrying get "(good value)" after their value line (with modUIXLExampleLootValue; docs/modding/14-examples.md)
+# It uses the value per point that LootValue works out (uixlValuePerPoint); without LootValue it does nothing.
+$code: goodloot.swf
+swf:
+  "*":
+    class:
+      red.game.witcher3.tooltips.TooltipInventory:
+        populateItemData: !wrap mods.uixlexamplegoodloot.GoodLoot.wrapPopulate

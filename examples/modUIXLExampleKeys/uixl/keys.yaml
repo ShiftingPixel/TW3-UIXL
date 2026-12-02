@@ -1,0 +1,40 @@
+# UIXL example: the other kinds and keys of hooks, each reported once to the TW3SE log ("[UIXL] [runtime] keys: ...")
+# (docs/modding/14-examples.md)
+$code: keys.swf
+swf:
+  hud:
+    class:
+      red.game.witcher3.hud.Hud:
+        # before the method
+        configUI: !before mods.uixlexamplekeys.Keys.beforeConfigUI
+        # a getter
+        get hudName: !after mods.uixlexamplekeys.Keys.afterHudName
+        # a method Hud inherits, replaced
+        override toString: !replace mods.uixlexamplekeys.Keys.replaceToString
+        # a call inside the method
+        configUI call dispatchEvent: !before mods.uixlexamplekeys.Keys.beforeDispatch
+        # a field written inside it
+        configUI write enableHoldEmulation: !filter mods.uixlexamplekeys.Keys.filterHold
+      red.game.witcher3.utils.CommonUtils:
+        # a static method
+        static strTrim: !after mods.uixlexamplekeys.Keys.afterTrim
+    # uixl.Access for a class no hook names
+    access: [red.game.witcher3.hud.HudModuleManager]
+  # every file that defines the class: 39 UI files have their own FiniteStateMachine
+  "*":
+    class:
+      red.game.witcher3.utils.FiniteStateMachine:
+        # the end of a constructor
+        constructor: !after mods.uixlexamplekeys.Keys.afterFsmNew
+        # a setter
+        set pauseOnStateChangeIfFunc: !before mods.uixlexamplekeys.Keys.beforeSetPause
+---
+# a second document: only when modUIXLExampleQuickSave is installed, and only without a mod named modNotThere
+$requires: [modUIXLExampleQuickSave]
+$if: {not: {mod: modNotThere}}
+$code: keys.swf
+swf:
+  panel_ingamemenu:
+    class:
+      red.game.witcher3.menus.mainmenu.IngameMenu:
+        configUI: !after mods.uixlexamplekeys.Keys.afterMenuConfig

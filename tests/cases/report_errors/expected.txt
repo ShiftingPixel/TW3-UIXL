@@ -1,0 +1,31 @@
+order: modGamma
+code modGamma: uixl\gamma.swf: 1 blocks, classes 2, functions 6
+hook hudd red.game.witcher3.hud.Hud.configUI !after mods.uixltesta.TestA.afterHudConfig (modGamma: uixl\hooks.yaml)
+hook hud red.game.witcher3.hud.Hudd.configUI !after mods.uixltesta.TestA.afterHudConfig (modGamma: uixl\hooks.yaml)
+hook hud red.game.witcher3.hud.Hud.configUi !after mods.uixltesta.TestA.afterHudConfig (modGamma: uixl\hooks.yaml)
+hook hud red.game.witcher3.hud.Hud.hudName !after mods.uixltesta.TestA.afterHudConfig (modGamma: uixl\hooks.yaml)
+hook hud red.game.witcher3.hud.HudModuleManager.FindModuleByName !after mods.uixltesta.TestA.wrapFind (modGamma: uixl\hooks.yaml)
+hook hud red.game.witcher3.hud.HudModuleManager.FindModuleByFilename !add mods.uixltesta.TestA.afterHudConfig (modGamma: uixl\hooks.yaml)
+hook * red.game.witcher3.hud.NoSuchModule.configUI !after mods.uixltesta.TestA.afterHudConfig (modGamma: uixl\hooks.yaml)
+exit 0
+--- build: exit 1
+
+mods with UIXL files, chain order (winner first): modGamma
+
+files written: 0
+
+left out (mods with errors): 1
+  modGamma
+
+CONFLICTS: 0
+
+ERRORS: 7
+  modGamma: uixl\hooks.yaml: swf 'hudd': no UI file hudd; did you mean hud?
+  modGamma: uixl\hooks.yaml: no UI file defines red.game.witcher3.hud.NoSuchModule
+  modGamma: uixl\hooks.yaml: hud has no class red.game.witcher3.hud.Hudd; did you mean red.game.witcher3.hud.Hud?
+  modGamma: uixl\hooks.yaml: hud red.game.witcher3.hud.Hud.configUi: no such member; did you mean configUI?
+  modGamma: uixl\hooks.yaml: hud red.game.witcher3.hud.Hud.hudName: is a getter (key 'get <name>')
+  modGamma: uixl\hooks.yaml: hud red.game.witcher3.hud.HudModuleManager.FindModuleByName: mods.uixltesta.TestA.wrapFind takes 3 argument(s), !after passes 2 (self and the method's 1)
+  modGamma: uixl\hooks.yaml: hud red.game.witcher3.hud.HudModuleManager.FindModuleByFilename: !add makes a new method, but red.game.witcher3.hud.HudModuleManager has a member FindModuleByFilename
+
+WARNINGS: 0

@@ -1,0 +1,11 @@
+# UIXL example: item tooltips show the value per point of the main stat (with modUIXLExampleGoodLoot; docs/modding/14-examples.md)
+# "*": every UI file that has its own copy of the tooltip (inventory, shop, crafting, ...)
+# $after: this mod comes after GoodLoot in the load order, so its wrap is the outer one and runs first: it works out
+# the value per point, and GoodLoot (inside) uses it
+$after: [modUIXLExampleGoodLoot]
+$code: lootvalue.swf
+swf:
+  "*":
+    class:
+      red.game.witcher3.tooltips.TooltipInventory:
+        populateItemData: !wrap mods.uixlexamplelootvalue.LootValue.wrapPopulate

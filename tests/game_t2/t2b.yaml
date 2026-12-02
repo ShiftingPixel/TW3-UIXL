@@ -1,0 +1,8 @@
+# Game test T2, mod B: needs mod A (its Box and order list); the hooks run in the chain order of the report
+$requires: [modUIXLT2A]
+$code: t2b.swf
+swf:
+  hud:
+    class:
+      red.game.witcher3.hud.Hud:
+        configUI: !after mods.uixlt2b.T2B.afterHudConfig

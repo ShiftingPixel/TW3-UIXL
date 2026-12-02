@@ -1,0 +1,25 @@
+# The example from the plan (3.5): hooks of one mod, several documents, a list of hooks
+$code: loadouts.swf
+swf:
+  panel_character_dupe:
+    class:
+      red.game.witcher3.menus.character_menu.MenuCharacterDupe:
+        configUI:          !after   mods.loadouts.Loadouts.onConfigUI
+        handleSkillAction: !wrap    mods.loadouts.Loadouts.handleSkillAction
+        stlSetPresets:     !add     mods.loadouts.Loadouts.setPresets
+        "get name":        !before  mods.loadouts.Loadouts.beforeName
+        onClose:
+          - !before mods.loadouts.Loadouts.one
+          - !replace mods.loadouts.Loadouts.two
+  "*":
+    class:
+      red.game.witcher3.controls.W3Button:
+        setText: !after mods.loadouts.Loadouts.onText
+---
+$if: {mod: modOther}
+$requires: [modOther]
+swf:
+  hud:
+    class:
+      red.game.witcher3.hud.Hud:
+        configUI: !after mods.loadouts.Hud.ready

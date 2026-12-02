@@ -1,0 +1,69 @@
+# Game behavior
+
+UIXL relies on how the game loads and plays its UI files. Where that is not documented, it was tested in the game.
+This page lists what was confirmed and what the code does because of it. When you change one of these areas, test it
+in the game again: the automated tests (`tests\run_all.py`) passing is not enough, because they cannot show what
+the game does with a file.
+
+## Loading
+
+| Behavior | Consequence in the code |
+|---|---|
+| TW3SE runs plugins on the main thread before the engine starts up and reads mods | the build at plugin load is in time for the same game start |
+| The game reads a UI file from the first bundle in the load order that has it: mods listed in `mods.settings` (lowest `Priority` first), then the others by name, then the game | `browse.cpp` finds the base the same way; the output is named `mod00000_UIXL` so that it sorts first; the build warns when a listed mod would win over it |
+| Files from mod.io load before every mod in `Mods` | UIXL cannot hook those copies; the report warns |
+| An uncompressed SWF in a `.redswf` and a bundle with uncompressed entries are read | the output's bundle stores files uncompressed; the SWF is compressed again only to keep files small |
+| Loose files written into the game folder while it runs were packed by TW3SE into a mod of its own, which then won over UIXL's output | nothing is written while the game runs; changes wait for the next start |
+| Under a mod manager's virtual file system, `GetPrivateProfileIntW` did not see `UIXL.ini` | the settings file is read as a normal file |
+
+## Hooks
+
+| Behavior | Consequence |
+|---|---|
+| Every kind of hook was confirmed in the game: before, after, wrap, replace, add, getter, setter, static, constructor, override, hooks inside a method | the trampolines and the runtime are built as described in [Architecture](02-architecture.md) |
+| Private methods can be hooked | no restriction on a member's visibility |
+| WitcherScript can call a method added with `!add` through `GetMemberFlashFunction`, and a mod's `Data.call` reaches an event added with `@addMethod` | the two directions of [WitcherScript](../modding/06-witcherscript.md) |
+| A Gwent card effect of a mod's own, numbered from 1000 after the game's effects, passes through the game's code harmlessly | mods may extend the game's number ranges where the code only compares |
+
+## Scaleform
+
+| Behavior | Consequence |
+|---|---|
+| A missing member reads as `undefined` and does not throw (Ruffle throws) | `Access` treats `undefined` as "try the base class"; the logic tests in Ruffle cannot rely on it |
+| `Proxy` is not supported | `Access` uses generated accessors |
+| `trace` reaches no log | `uixl.Log` sends messages to WitcherScript as an event, which writes them to the TW3SE log |
+| An event only reaches WitcherScript from an object on the screen | `Log` replaces a sender off the screen with the last one of the same file that was on it |
+| `hasOwnProperty` has been seen to miss declared fields of the game's classes | examples read fields directly |
+| A new `TextField` without a game font draws blocks; `getTextFormat` of an empty game field gives no font | `style.Game.textLike` takes the field's `defaultTextFormat`, and can set a font by name |
+| A `scale9Grid` applies only to the clip that is scaled itself, not to a child; one set at run time is taken | documented for mods; layout fixes pass the scale to the child that has the grid |
+| Shapes of the timeline are not `flash.display.Shape` objects | `Place.bounds` counts leaves of any kind |
+| A module that fades in has alpha 0 when it is laid out | `Place` has `fading`; layout checks use `visible` |
+| The menus are scaled to the resolution; a unit is rarely a whole pixel | `uixl.Pixel` |
+
+## Input (CLIK)
+
+| Behavior | Consequence |
+|---|---|
+| Input goes input delegate → focus handler → focused component → stage; without a focused component the stage is the target and a capture listener sees nothing | `Input.listen` uses a capture listener plus one in the target phase that acts only at the target |
+| The inventory listens on the stage at priority 0, `CoreMenu.handleInputNavigate` at -10 | `Input` listens at 1000, before both |
+| A menu's frame (`panel_common`) is a UI file of its own with its own input delegate and stage: it gets every key, and on a key's release its input hints call `OnInputHandled` in WitcherScript (Space typed into a name equipped the selected item; consuming on the inventory's delegate did not stop it) | `Input.capture` sends `OnUixlCapture`; `uixl.ws` makes `OnInputHandled` and the frame's hotkeys do nothing meanwhile |
+| The game gives Space the navigation code of Enter (`InputDelegate.inputToNav`) | `Input.char` gives Space as `" "`; text entry checks it before `nav` |
+| `Keyboard.capsLock` gives nothing | `Input.capsLock` counts presses during a capture |
+| Every gamepad button has a use in the skill menu and the inventory | documented for mods: enter a mod's elements from the game's navigation |
+
+## Textures
+
+| Behavior | Consequence |
+|---|---|
+| The DXT data of a `CSwfTexture` has the two 32-bit words of each 8-byte half swapped (indices first, then end points) against DDS order; confirmed by decoding the game's textures and by a replaced texture in the game | `dxt_swap_order` on export and on every replacement |
+| Every UI texture is DXT1 or DXT5 with one mip | replacements are encoded the same way |
+| A texture's `.dds` name carries a `{...}` of the game's export that changed with a patch (`panel_meditation_clock`: `{742eda53}`, later `{0d2d314e}`) | texture names are compared without it (`texture_key`); the docs and examples leave it out |
+| An atlas is cut by position (`DefineSubImage`) | a replacement of an atlas must keep its size |
+
+## The console
+
+| Behavior | Consequence |
+|---|---|
+| TW3SE's console reads a line without `/` as Lua | UIXL's commands are `/uixl ...` |
+
+Next: [Guidelines](06-guidelines.md).

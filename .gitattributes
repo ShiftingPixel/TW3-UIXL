@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.bat text eol=crlf
+*.abc binary
+*.swf binary
+*.dds binary
+*.png binary
+*.bundle binary

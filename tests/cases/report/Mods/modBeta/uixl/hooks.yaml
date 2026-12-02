@@ -1,0 +1,9 @@
+$code: beta.swf
+swf:
+  hud:
+    class:
+      red.game.witcher3.hud.Hud:
+        configUI: !replace mods.uixltestb.TestB.afterHudConfig
+      # in about 30 files: a warning, only hud's copy is hooked
+      red.game.witcher3.hud.modules.HudModuleBase:
+        configUI: !after mods.uixltestb.TestB.afterHudConfig

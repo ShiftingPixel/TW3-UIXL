@@ -1,0 +1,4 @@
+# .swf files the test makes from tests/game/<name>.abc (path below Mods)
+modAlpha/uixl/alpha.swf = modUIXLTestA
+modBeta/uixl/beta.swf = modUIXLTestB
+modGamma/uixl/gamma.swf = modUIXLTestB

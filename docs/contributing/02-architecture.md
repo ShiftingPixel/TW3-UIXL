@@ -1,0 +1,130 @@
+# Architecture
+
+UIXL is one C++17 core compiled into two programs, the TW3SE plugin `UIXL.dll` and the command-line tool
+`uixl-cli.exe`, plus an ActionScript 3 runtime (package `uixl`) that UIXL puts into every hooked UI file. Everything
+that writes output happens in `build()` (`build.cpp`); the plugin and the CLI set its options and show its result.
+
+## Plugin start
+
+TW3SE calls `TW3SE_PluginLoad` (`plugin.cpp`) on the game's main thread before the engine starts up, so the build is
+done before the game reads its mods. The plugin finds the game folder, the `Mods` folder and `mods.settings`,
+registers the console command `uixl` and the native `UIXL_Log`, runs `build()`, logs one line with the timings, and
+starts the thread that watches the mods' files. A failed build never stops the game; the game starts with the last
+output that was written.
+
+## The build
+
+```
+stamp ─▶ mods ─▶ index of the UI files ─▶ classes ─▶ checks ─▶ hooks per file ─▶ write
+```
+
+1. **Stamp.** `build()` lists the game's bundles, every mod's bundles and `uixl` folder, `mods.settings`, UIXL's own
+   binary and the runtime, with sizes and times. If the result equals `uixl.stamp` in the output, nothing changed
+   and the build ends. Each folder is listed once; the lists are reused below.
+2. **Mods.** In load order (`modlist.cpp`): each mod's YAML files are read (`yaml.cpp`) and turned into hooks
+   (`mods.cpp`), with `$requires`, `$incompatible`, `$if` and `$after` resolved and the `.swf` files of `$code`
+   loaded.
+3. **Index.** Which copy of each UI file the game reads: the game's or a mod's bundle (`browse.cpp`). That copy is
+   the base of every file a mod hooks. Only the files that are hooked are read and unpacked.
+4. **Classes.** The ABC of each hooked file is parsed (`abc.cpp`) to find classes, members and signatures, and the
+   other files that define the same classes (for the "defined in N other files" warning).
+5. **Checks.** Every hook against its base: the class and the member exist, the kind fits the member, the function's
+   signature takes what the hook passes, no locked package, no two `!replace` on one method, `!add` names a free
+   member, the base did not change a hooked method (fingerprints, `abc_code.cpp`). A mod with an error is left out
+   with all its hooks; the others are built. Every hook is checked, so the report lists all errors at once.
+6. **Hooks.** Per file (`hooks.cpp`, `inner.cpp`): trampolines in the hooked methods, hooks inside methods, accessors
+   for `uixl.Access`, the runtime and the mods' code as DoABC tags of their own, the mods' symbols (`graphics.cpp`)
+   and textures (`texture.cpp`). The SWF is written again (`swf.cpp`), compressed (`deflate.cpp`), and put back into
+   the `.redswf` (`redswf.cpp`).
+7. **Write.** Into `<output>.tmp` first, then file by file moved into `mod00000_UIXL` (`pack.cpp`: `blob0.bundle`,
+   `metadata.store`), with the report, the stamp, the fingerprints and `uixl.ws` (`script.cpp`). A file that cannot
+   be moved is copied. Stale files of older builds are removed only after that succeeded. With no hook at all the
+   output has no content.
+
+The UI files are independent of each other, so steps 4 to 6 read, check and patch them on several threads
+(`parallel_for` in `util.cpp`, one per logical processor). Each thread fills only its own file's slot, and the results are taken in
+the same order as with one thread: the output is the same, byte for byte. The check while the game runs (below) uses
+one thread.
+
+## The trampoline
+
+A hooked method M of class C:
+
+1. The trait M is renamed `uixl$orig$M`, in a private namespace of its own (never shared, so it cannot clash with
+   the same name in a base or derived class), without `override` and with dispatch id 0. Its body stays byte for
+   byte.
+2. A new method with M's signature goes in under the old name, with the old trait's attributes. It pushes the chain
+   (a string naming the hooks), `this`, the bound original and the arguments as an array, and calls
+   `uixl.Hooks.call`. It returns what that returns, coerced to M's return type.
+
+A chain with only `!before` and `!after` and no `...rest` takes a shorter way: the trampoline calls `Hooks.before`,
+the original directly, and `Hooks.after`, without binding the original.
+
+No existing bytecode is decoded or changed for a trampoline. Constructors get an `!after` call before each of their
+returns. `override <name>` adds a method that calls `super` and then hooks it like any method.
+
+## Hooks inside a method
+
+`inner.cpp` replaces single instructions of a method: a call with a fixed name, a read or write of a field, a
+constant. Each place becomes a short sequence that stores the operands in two new registers and calls
+`uixl.Hooks.site` (calls) or `uixl.Hooks.filter` (fields); constants are replaced by the new value without the
+runtime. The places are found in the method as it is before UIXL changes it; `#n` picks one of them.
+
+## The runtime
+
+`runtime\src\uixl` is ActionScript, compiled by `tools\build_runtime.py` into `runtime\uixl.abc` and embedded in the
+plugin (`runtime_abc.cpp`). UIXL adds it to every hooked file as a DoABC tag of its own.
+
+`uixl.Hooks` parses a chain once and keeps it. Wraps run one after the other by their level, with one record per
+running wrap on a stack: no closure per call. Errors of a mod's function are reported and never stop the game's code;
+if a wrap or replace failed before the original ran, the original runs then. The other classes (`Access`, `State`,
+`Data`, `Log`, `Pixel`, `Place`, `Input`, `Control`, `Focus`, ...) are helpers for mods; each stands alone.
+
+Messages of the runtime (`uixl.Log`) go to WitcherScript as the event `OnUixlLog` of the sending UI object.
+`uixl.ws`, written by every build, catches that event on the HUD, its modules, menus and popups and writes the text
+to the TW3SE log through the native `UIXL_Log` of the plugin. It also takes `OnUixlCapture` of `uixl.Input.capture`:
+while a capture runs, the menus' `OnInputHandled`, the common menu's hotkeys and the menu's navigation are off.
+
+## Checks while the game runs
+
+After the start's build, the plugin starts a thread at the lowest priority. It lists no folder: it asks once a second
+for the size and date of exactly the files the start's build read. When one changed and stayed the same for a
+moment, it runs the build's checks with nothing written and logs the result (`live: ...`). That check reads and
+patches only the UI files the changed mods hook (`BuildOptions::only_mods`), on the watching thread alone; all files
+on one thread of low priority would take a minute while the game runs. Three looks in a row that
+each use more than 50 ms of the thread's CPU time turn the watching off for the session; the time on the clock does
+not count, because a thread of the lowest priority waits while the game is busy. `UIXL.ini` `live=0` keeps the
+watching off from the start. `/uixl reload` lists the folders once, so new files are seen.
+
+The game's UI files are not replaced while the game runs: the game keeps them open, and they take effect at the next
+start.
+
+## Plugin and command-line tool
+
+| | `UIXL.dll` | `uixl-cli.exe` |
+|---|---|---|
+| entry | `plugin.cpp` | `cli.cpp` |
+| build | at game start | `uixl-cli build`, `uixl-cli check` |
+| extra | console command, log through TW3SE, checks while the game runs | browsing (`list`, `show`, `where`, ...), `new`, `compile` (`author.cpp`), `schema`, format helpers for tests |
+
+Only `plugin.cpp` includes the TW3SE header. Everything else builds without the SDK.
+
+## Shared code
+
+`util.cpp`, `bundle.cpp`, `yaml.cpp`, `cr2w.cpp` and `pack.cpp` are shared by ItemXL and UIXL: strings, hashes and
+files, reading the game's bundles, YAML, the CR2W resource format, and writing a bundle with its `metadata.store`.
+They are kept the same in both repositories, comments included. A change to one of them is made in both, word for
+word, and both test suites run before it is committed.
+
+## Design rules
+
+- The game's files are never changed; output goes only into `mod00000_UIXL`.
+- The game's bytecode stays as it is: hooks are added next to it, never by rewriting a method's body (hooks inside a
+  method replace single instructions, nothing else).
+- The result depends only on the inputs and their order; the same inputs give the same bytes.
+- A broken mod must not break the others: errors are collected, the build goes on.
+- A mod's error at run time must not break the game's code: the runtime catches it.
+- What the game does with a file is confirmed in the game before code relies on it
+  ([Game behavior](05-game-behavior.md)).
+
+Next: [Source tour](03-source-tour.md).

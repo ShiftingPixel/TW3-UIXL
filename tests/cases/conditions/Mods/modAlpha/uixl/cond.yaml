@@ -1,0 +1,38 @@
+# kept: the mod is there
+$if: {mod: modBeta}
+$code: alpha.swf
+swf:
+  hud:
+    class:
+      red.game.witcher3.hud.Hud:
+        configUI: !after mods.uixltesta.TestA.afterHudConfig
+---
+# skipped: modMissing is not there
+$if: {mod: modMissing}
+$code: alpha.swf
+swf:
+  hud: {class: {red.game.witcher3.hud.Hud: {configUI: !before mods.uixltesta.TestA.afterHudConfig}}}
+---
+# kept: not / any
+$if: [{not: {mod: modMissing}}, {any: [{mod: modMissing}, {mod: modbeta}]}]
+$code: alpha.swf
+swf:
+  "*": {class: {red.game.witcher3.hud.modules.HudModuleBase: {configUI: !after mods.uixltesta.TestA.afterModuleConfig}}}
+---
+# error: needs modMissing
+$requires: modMissing
+$code: alpha.swf
+swf:
+  hud: {class: {red.game.witcher3.hud.Hud: {configUI: !before mods.uixltesta.TestA.afterHudConfig}}}
+---
+# error: unknown condition
+$if: {item: Torch}
+swf: {}
+---
+# error: says it does not work with modBeta, which is installed
+$incompatible: [modBeta]
+swf: {}
+---
+# fine: modMissing is not there
+$incompatible: modMissing
+swf: {}

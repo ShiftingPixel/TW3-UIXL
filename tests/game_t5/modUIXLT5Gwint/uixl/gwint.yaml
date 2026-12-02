@@ -1,0 +1,7 @@
+# Game test T5: UIXL in a Gwent match. One line per card that lands in a row (TW3SE log: "[UIXL] [runtime] gwint: ...")
+$code: gwint.swf
+swf:
+  gwint_game:
+    class:
+      red.game.witcher3.menus.gwint.CardInstance:
+        onFinishedMovingIntoHolder: !after mods.uixlt5gwint.Gwint.afterIntoHolder

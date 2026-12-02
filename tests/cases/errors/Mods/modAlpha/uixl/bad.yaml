@@ -1,0 +1,42 @@
+$code: alpha.swf
+$what: 1
+swf: {}
+---
+swf:
+  hud: {class: {red.game.witcher3.hud.Hud: {configUI: !after mods.uixltesta.TestA.afterHudConfig}}}
+---
+$code: alpha.swf
+swf:
+  hud:
+    class:
+      red.game.witcher3.hud.Hud:
+        configUI: !after mods.uixltesta.TestA.nope
+        handleInput: mods.uixltesta.TestA.afterHudConfig
+        "get hud name": !after mods.uixltesta.TestA.afterHudConfig
+        constructor: !wrap mods.uixltesta.TestA.afterHudConfig
+        "get newThing": !add mods.uixltesta.TestA.afterHudConfig
+        onClose: !after afterHudConfig
+        "configUI const abc": !set 1
+        "configUI const 30": !set 'thirty'
+        "configUI call foo": !filter mods.uixltesta.TestA.afterHudConfig
+        "override configUI call foo": !after mods.uixltesta.TestA.afterHudConfig
+        "configUI read foo": !after mods.uixltesta.TestA.afterHudConfig
+  panel: [1, 2]
+---
+$code: missing.swf
+swf:
+  hud: {class: {red.game.witcher3.hud.Hud: {configUI: !after mods.uixltesta.TestA.afterHudConfig}}}
+---
+$code: broken.swf
+swf: {}
+---
+# error: a file outside the mod folder
+$code: ../../modBeta/uixl/beta.swf
+swf:
+  hud:
+    texture: {x.dds: ../../../outside.png}
+---
+# error: an image outside the mod folder
+swf:
+  hud:
+    texture: {x.dds: ../../../outside.png}

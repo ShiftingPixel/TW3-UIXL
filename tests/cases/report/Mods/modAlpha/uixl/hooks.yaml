@@ -1,0 +1,11 @@
+# replaces Hud.configUI; modBeta does too: a conflict, modAlpha wins (by name)
+$code: alpha.swf
+swf:
+  hud:
+    class:
+      red.game.witcher3.hud.Hud:
+        configUI: !replace mods.uixltesta.TestA.afterHudConfig
+        uixlAlphaReady: !add mods.uixltesta.TestA.afterHudConfig    # a new method, callable from WitcherScript
+      red.game.witcher3.hud.HudModuleManager:
+        FindModuleByName: !wrap mods.uixltesta.TestA.wrapFind
+    access: [red.game.witcher3.hud.states.StateMachine]                # uixl.Access without a hook

@@ -1,0 +1,10 @@
+# Game test T2, mod A (tests/game_t2/README.md)
+$code: t2a.swf
+swf:
+  hud:
+    class:
+      red.game.witcher3.hud.Hud:
+        configUI: !after mods.uixlt2a.T2A.afterHudConfig
+        uixlT2Ping: !add mods.uixlt2a.T2A.ping              # called from uixl_t2.ws
+      red.game.witcher3.hud.HudModuleManager:
+        FindModuleByName: !after mods.uixlt2a.T2A.afterFind  # uixl.Access on private and protected members

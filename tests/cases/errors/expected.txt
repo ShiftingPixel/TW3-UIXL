@@ -1,0 +1,27 @@
+order: modAlpha, modBeta
+code modAlpha: uixl\alpha.swf: 1 blocks, classes 2, functions 6
+code modBeta: uixl\beta.swf: 1 blocks, classes 2, functions 6
+hook hud red.game.witcher3.hud.Hud.configUI !after mods.uixltesta.TestA.afterHudConfig (modBeta: uixl\same.yaml)
+report [code] modAlpha: uixl\alpha.swf has no hooks and is not added anywhere
+error modAlpha: uixl\bad.yaml (document 1): unknown key '$what'
+error modAlpha: uixl\syntax.yaml: line 1: ',' or ']' expected in [...]
+error modAlpha: uixl\bad.yaml (document 2): hooks without $code (the mod's compiled .swf)
+error modAlpha: uixl\bad.yaml (document 3): hud red.game.witcher3.hud.Hud.configUI: mods.uixltesta.TestA.nope not found; mods.uixltesta.TestA has afterHudConfig, wrapFind, afterModuleConfig
+error modAlpha: uixl\bad.yaml (document 3): hud red.game.witcher3.hud.Hud.handleInput: expected !before, !after, !wrap, !replace, !add, !set or !filter
+error modAlpha: uixl\bad.yaml (document 3): hud red.game.witcher3.hud.Hud.get hud name: a key is a method name, 'get name', 'set name', 'static name', 'override name', 'constructor', or one of these with 'call <name>', 'const <value>', 'read <name>' or 'write <name>' after it
+error modAlpha: uixl\bad.yaml (document 3): hud red.game.witcher3.hud.Hud.constructor: takes !after, not !wrap
+error modAlpha: uixl\bad.yaml (document 3): hud red.game.witcher3.hud.Hud.get newThing: takes !before, !after, !wrap, !replace, not !add
+error modAlpha: uixl\bad.yaml (document 3): hud red.game.witcher3.hud.Hud.onClose: !after needs a function as package.Class.function
+error modAlpha: uixl\bad.yaml (document 3): hud red.game.witcher3.hud.Hud.configUI const abc: a key is a method name, 'get name', 'set name', 'static name', 'override name', 'constructor', or one of these with 'call <name>', 'const <value>', 'read <name>' or 'write <name>' after it
+error modAlpha: uixl\bad.yaml (document 3): hud red.game.witcher3.hud.Hud.configUI const 30: !set needs a value of the same type as 30 (a number, true/false or a text)
+error modAlpha: uixl\bad.yaml (document 3): hud red.game.witcher3.hud.Hud.configUI call foo: takes !before, !after, !wrap, !replace, not !filter
+error modAlpha: uixl\bad.yaml (document 3): hud red.game.witcher3.hud.Hud.override configUI call foo: a key is a method name, 'get name', 'set name', 'static name', 'override name', 'constructor', or one of these with 'call <name>', 'const <value>', 'read <name>' or 'write <name>' after it
+error modAlpha: uixl\bad.yaml (document 3): hud red.game.witcher3.hud.Hud.configUI read foo: takes !filter, not !after
+error modAlpha: uixl\bad.yaml (document 3): swf 'panel' needs the key class with a mapping (and optionally access with a list of classes, texture with a mapping of images)
+error modAlpha: uixl\bad.yaml (document 4): $code missing.swf: cannot read
+error modAlpha: uixl\bad.yaml (document 5): $code broken.swf: no SWF signature
+error modAlpha: uixl\bad.yaml (document 6): $code ../../modBeta/uixl/beta.swf: outside the mod's folder
+error modAlpha: uixl\bad.yaml (document 7): hud texture x.dds: ../../../outside.png is outside the mod's folder
+error modBeta: uixl\beta.swf defines mods.uixltesta.Box, which modAlpha: uixl\alpha.swf defines too
+error modBeta: uixl\beta.swf defines mods.uixltesta.TestA, which modAlpha: uixl\alpha.swf defines too
+exit 1

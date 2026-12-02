@@ -1,0 +1,10 @@
+# UIXL example: a clock under the minimap, game time and real time (docs/modding/14-examples.md)
+#   WitcherScript -> Flash   the minimap's script calls uixlClockSet (added here with !add) when the game minute changes
+#                            (content\scripts\local\uixlClock.ws)
+$code: clock.swf
+swf:
+  hud_minimap2:
+    class:
+      red.game.witcher3.hud.modules.HudModuleMinimap2:
+        configUI: !after mods.uixlexampleclock.Clock.afterConfigUI
+        uixlClockSet: !add mods.uixlexampleclock.Clock.set

@@ -1,0 +1,8 @@
+order: modBeta, modAlpha, modNoUixl
+code modBeta: uixl\beta.swf: 1 blocks, classes 1, functions 4
+code modAlpha: uixl\alpha.swf: 1 blocks, classes 2, functions 6
+hook hud red.game.witcher3.hud.Hud.configUI !before mods.uixltestb.TestB.beforeHudConfig (modBeta: uixl\hooks.yaml)
+hook hud red.game.witcher3.hud.Hud.configUI !after mods.uixltestb.TestB.afterHudConfig (modBeta: uixl\hooks.yaml)
+hook hud red.game.witcher3.hud.Hud.configUI !after mods.uixltesta.TestA.afterHudConfig (modAlpha: uixl\hooks.yaml)
+hook hud red.game.witcher3.hud.HudModuleManager.FindModuleByName !wrap mods.uixltesta.TestA.wrapFind (modAlpha: uixl\hooks.yaml)
+exit 0

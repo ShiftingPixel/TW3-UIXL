@@ -1,0 +1,13 @@
+plugin/out/
+.zig-cache/
+__pycache__/
+*.pyc
+local_paths.json
+tests/work/
+third_party/*
+!third_party/.gitkeep
+examples/*/uixl/*.swf
+examples/*/uixl/*.swf.hash
+examples/*/uixl/*.dds
+tests/game_t5/modUIXLT5Gwint/uixl/*.swf
+tests/game_t5/modUIXLT5Gwint/uixl/*.swf.hash

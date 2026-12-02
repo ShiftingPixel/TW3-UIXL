@@ -1,0 +1,11 @@
+# UIXL example: the meditation clock in a calm moonlight blue (docs/modding/14-examples.md)
+# Only textures, no code: each key is a texture of the game's file (uixl-cli textures panel_meditation_clock), each
+# value an image of this mod. build_examples.py makes them from your game's textures. The names leave out the {...}
+# of the game's export (panel-meditation-clock{0d2d314e}_i1.dds): it changes with a game patch.
+swf:
+  panel_meditation_clock:
+    texture:
+      panel-meditation-clock_i1.dds: panel-meditation-clock_i1.dds
+      panel-meditation-clock_i11.dds: panel-meditation-clock_i11.dds
+      panel-meditation-clock_ifd.dds: panel-meditation-clock_ifd.dds
+      panel-meditation-clock_i100.dds: panel-meditation-clock_i100.dds

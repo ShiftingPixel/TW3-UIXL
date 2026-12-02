@@ -1,0 +1,2 @@
+# .swf files the test makes from tests/game/<name>.abc (path below Mods)
+modGamma/uixl/gamma.swf = modUIXLTestA

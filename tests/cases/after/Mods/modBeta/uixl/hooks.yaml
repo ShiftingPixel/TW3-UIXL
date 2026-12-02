@@ -1,0 +1,10 @@
+# modAlpha would win by name; $after puts modBeta after it, so modBeta wins and comes first in the chain
+$after: [modAlpha]
+$code: beta.swf
+swf:
+  hud:
+    class:
+      red.game.witcher3.hud.Hud:
+        configUI:
+          - !before mods.uixltestb.TestB.beforeHudConfig
+          - !after mods.uixltestb.TestB.afterHudConfig

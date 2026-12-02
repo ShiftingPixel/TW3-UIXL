@@ -1,0 +1,8 @@
+$code: gamma.swf
+swf:
+  hud:
+    class:
+      red.game.witcher3.hud.Hud:
+        configUI:
+          - !before mods.uixltestb.TestB.beforeHudConfig
+          - !after mods.uixltestb.TestB.afterHudConfig

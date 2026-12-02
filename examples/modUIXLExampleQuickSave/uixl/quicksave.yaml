@@ -1,0 +1,11 @@
+# UIXL example: quick save and quick load in the pause menu (docs/modding/14-examples.md)
+#   Flash -> WitcherScript   Data.call: OnUixlQuickSaveReady, OnUixlQuickSave (content\scripts\local\uixlQuickSave.ws)
+#   WitcherScript -> Flash   data: "uixlquicksave.status", read with Data.bind
+#                            call: uixlQuickSaveEnable, which !add puts into the menu's class
+$code: quicksave.swf
+swf:
+  panel_ingamemenu:
+    class:
+      red.game.witcher3.menus.mainmenu.IngameMenu:
+        configUI: !after mods.uixlexamplequicksave.QuickSave.afterConfigUI
+        uixlQuickSaveEnable: !add mods.uixlexamplequicksave.QuickSave.enable
