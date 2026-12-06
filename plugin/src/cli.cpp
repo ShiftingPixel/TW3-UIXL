@@ -339,6 +339,8 @@ static std::string reg_text(HKEY root, const char* key, const char* value) {
 }
 
 // The game folder (as ItemXL's CLI finds it): a folder above this program, GOG's registry entry, Steam's libraries
+static std::string local_path(const std::string& name);   // below: a path from local_paths.json
+
 static std::string find_game() {
     wchar_t exe[MAX_PATH * 2];
     DWORD n = GetModuleFileNameW(nullptr, exe, (DWORD)(sizeof exe / sizeof exe[0]));
@@ -377,6 +379,7 @@ static std::string find_game() {
 // --game, --mods (default <game>\Mods; "none" for the game alone), --settings
 static bool load_index(const std::vector<std::string>& a, UiIndex& idx) {
     std::string game = arg(a, "--game");
+    if (game.empty()) game = local_path("GAME");
     if (game.empty()) game = find_game();
     if (!is_game(game)) { std::fprintf(stderr, "the game folder was not found; add --game \"<game folder>\"\n"); return false; }
     std::string mods = arg(a, "--mods");
@@ -857,13 +860,51 @@ static int cmd_schema(const std::vector<std::string>& a) {
     return 0;
 }
 
-// compile <source> <out.swf> [--ffdec <path>]: FFDec from --ffdec, UIXL_FFDEC or ffdec-cli.exe next to this program
+// A path from local_paths.json (the repository's, as tools\paths.py reads it): in the current folder, or next to this
+// program or up to two folders above it (plugin\out -> the repository root). A list: the first path that exists.
+static std::string local_path(const std::string& name) {
+    wchar_t exe[MAX_PATH * 2];
+    DWORD n = GetModuleFileNameW(nullptr, exe, (DWORD)(sizeof exe / sizeof exe[0]));
+    std::filesystem::path dir = std::filesystem::path(std::wstring(exe, n)).parent_path();
+    std::vector<std::filesystem::path> places = {std::filesystem::current_path(), dir, dir.parent_path(),
+                                                 dir.parent_path().parent_path()};
+    for (auto& place : places) {
+        Bytes b;
+        if (!read_file((place / "local_paths.json").u8string(), b)) continue;
+        std::string t(b.begin(), b.end());
+        size_t k = t.find("\"" + name + "\"");
+        if (k == std::string::npos) continue;
+        size_t p = t.find(':', k);
+        if (p == std::string::npos) continue;
+        p = t.find_first_not_of(" \t\r\n", p + 1);
+        if (p == std::string::npos) continue;
+        size_t end = t[p] == '[' ? t.find(']', p) : t.find_first_of(",}", p);
+        std::string value = t.substr(p, end == std::string::npos ? std::string::npos : end - p);
+        std::vector<std::string> paths;
+        for (size_t q = value.find('"'); q != std::string::npos; q = value.find('"', q + 1)) {
+            std::string one;
+            for (q++; q < value.size() && value[q] != '"'; q++) {
+                if (value[q] == '\\' && q + 1 < value.size()) q++;
+                one += value[q];
+            }
+            paths.push_back(one);
+        }
+        for (auto& one : paths)
+            if (std::filesystem::exists(std::filesystem::u8path(one))) return one;
+        if (!paths.empty()) return paths.front();
+    }
+    return "";
+}
+
+// compile <source> <out.swf> [--ffdec <path>]: FFDec from --ffdec, UIXL_FFDEC, local_paths.json's FFDEC or
+// ffdec\ffdec-cli.exe next to this program
 static int cmd_compile(const std::vector<std::string>& a) {
     std::string ffdec = arg(a, "--ffdec");
     if (ffdec.empty()) {
         const char* env = std::getenv("UIXL_FFDEC");
         if (env) ffdec = env;
     }
+    if (ffdec.empty()) ffdec = local_path("FFDEC");
     if (ffdec.empty()) {
         wchar_t exe[MAX_PATH * 2];
         DWORD n = GetModuleFileNameW(nullptr, exe, (DWORD)(sizeof exe / sizeof exe[0]));

@@ -10,7 +10,7 @@ the game does with a file.
 | Behavior | Consequence in the code |
 |---|---|
 | TW3SE runs plugins on the main thread before the engine starts up and reads mods | the build at plugin load is in time for the same game start |
-| The game reads a UI file from the first bundle in the load order that has it: mods listed in `mods.settings` (lowest `Priority` first), then the others by name, then the game | `browse.cpp` finds the base the same way; the output is named `mod00000_UIXL` so that it sorts first; the build warns when a listed mod would win over it |
+| The game reads a UI file from the first bundle in the load order that has it: folders named `mod*` with a `metadata.store`; mods with a `mods.settings` section first (lower `Priority` first when both have a valid one, else by name), then the others by name, then the game. `mods.settings` is read as `modlist.cpp` describes (Enabled=false, first value of a repeated section, a bad line where the game stops reading: the rest is ignored and the report warns) | `modlist.cpp` orders the mods the same way and `browse.cpp` finds the base from it; the output is named `mod00000_UIXL` so that it sorts first; the build warns when a listed mod would win over it |
 | Files from mod.io load before every mod in `Mods` | UIXL cannot hook those copies; the report warns |
 | An uncompressed SWF in a `.redswf` and a bundle with uncompressed entries are read | the output's bundle stores files uncompressed; the SWF is compressed again only to keep files small |
 | Loose files written into the game folder while it runs were packed by TW3SE into a mod of its own, which then won over UIXL's output | nothing is written while the game runs; changes wait for the next start |

@@ -116,6 +116,22 @@ Frame.repeat(menu, 5, function(n:int):Boolean { ...; return false; });   // on e
 Both return a function that cancels. Errors in the function are reported, as for a hook. Prefer a hook on the method
 that does the work over waiting for it; `Frame` is for what no method announces.
 
+## Frame rate
+
+The game's UI files play at a low frame rate, and the popular mod Smooth UI Remastered raises it. Your mod may run on such a base, and code that counts frames then runs faster than you wrote it. Write code that depends on time, not on frames:
+
+- Measure time with `getTimer()`, and use tweens that take a duration. The game's `GTween` does: it moves by the
+  time since the last frame, unless `useFrames` is set.
+- Call `gotoAndPlay` and `gotoAndStop` with frame labels, not frame numbers. A mod that keeps a timeline's speed
+  at a higher frame rate adds frames to it, which moves the numbers; a label moves with its frame.
+- Avoid timing logic in `ENTER_FRAME` and `EXIT_FRAME` listeners, in frame scripts (`addFrameScript`), and on
+  `currentFrame` or `totalFrames`. `Frame.next` is fine for "after the layout", but not for "after N frames" as
+  a delay.
+
+UIXL itself does not change the frame rate or the timelines of the files it hooks. When your mod's own symbols
+have timelines and the file plays at another frame rate than your `.swf`, the report warns that they run faster or
+slower.
+
 ## Messages: `uixl.Log`
 
 ```actionscript

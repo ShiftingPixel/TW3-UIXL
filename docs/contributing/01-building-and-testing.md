@@ -33,7 +33,8 @@ game in another place, is set in `local_paths.json` in the repository root or as
 ```
 
 A value may be a list of paths; the first that exists counts, so one file serves several machines. `.gitignore`
-excludes the file, so your paths are not committed by accident. `py tools\paths.py` prints what it found.
+excludes the file, so your paths are not committed by accident. `py tools\paths.py` prints what it found and, when there is no `local_paths.json` yet, writes one with the game it
+found and empty `FFDEC` and `RUFFLE` to fill in. `uixl-cli` reads `GAME` and `FFDEC` from the same file.
 
 ## Build
 
@@ -58,6 +59,20 @@ The second builds two programs from the same sources into `plugin\out\`:
 The version is set only in `plugin\src\version.hpp`; `version.rc` takes it from there into the version resource of
 both programs, which Windows shows under Properties → Details. The runtime's version is in
 `runtime\src\uixl\Hooks.as` (`VERSION`).
+
+`plugin\build.bat cli` builds only `uixl-cli.exe`, which needs no TW3SE SDK; without the SDK, `build.bat` does that
+on its own.
+
+## Releases
+
+Between releases the version ends in `-dev` (`1.0.1-dev`), and `CHANGELOG.md` collects the changes under
+`## 1.0.1 (unreleased)`. To release, remove `-dev` in `version.hpp` and ` (unreleased)` in the changelog, and push to
+`main`. The workflow `.github\workflows\release.yml` then tags the commit (`v1.0.1`), builds `uixl-cli.exe` with
+`build.bat cli`, and publishes a GitHub release with the exe, its SHA-256, a build attestation and the version's part
+of the changelog. It runs only for pushes that change `version.hpp` (or by hand: Actions → release → Run workflow),
+does nothing for a `-dev` version or one that already has a tag, and fails when the changelog has no section for the
+version. It runs no tests: run them before the release. `UIXL.dll` goes to Nexus Mods by
+hand.
 
 ## Test
 

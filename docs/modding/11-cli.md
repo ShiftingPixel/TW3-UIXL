@@ -4,9 +4,9 @@
 `check` runs the same checks as the build at game start. It is the tool for looking up the game's UI code, starting
 a hook, compiling and checking a mod. Run it without arguments for the list of commands.
 
-It is not released as a download: `plugin\build.bat` builds it from the source together with `UIXL.dll`, as
-[Building and testing](../contributing/01-building-and-testing.md) describes. The `UIXL.dll` on Nexus Mods is
-only for players.
+It is on every [GitHub release](https://github.com/ShiftingPixel/TW3-UIXL/releases), built there from the
+release's source, or you build it yourself with `plugin\build.bat cli` ([Getting the CLI](01-getting-started.md#getting-the-cli)).
+The `UIXL.dll` on Nexus Mods is only for players.
 
 ## Options
 
@@ -131,7 +131,8 @@ function is added to the `.as` file; for an existing YAML file it prints the lin
 ### `compile <source folder> <out.swf> [--ffdec <ffdec-cli.exe>]`
 
 Compiles the mod's AS3 into its `.swf` with FFDec. UIXL's runtime classes (`uixl.*`) are known to it. FFDec is found
-through `--ffdec`, the environment variable `UIXL_FFDEC`, or a folder `ffdec` next to `uixl-cli.exe`. Errors name the
+through `--ffdec`, the environment variable `UIXL_FFDEC`, `FFDEC` in `local_paths.json` (see
+[Getting the CLI](01-getting-started.md#getting-the-cli)), or a folder `ffdec` next to `uixl-cli.exe`. Errors name the
 file and the line.
 
 ### `check <mod folder>`

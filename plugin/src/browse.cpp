@@ -30,7 +30,7 @@ void UiIndex::load(const std::string& game, const std::string& mods_dir, const s
         std::reverse(order.begin(), order.end());   // winner first
         mods = order;
         for (auto& m : order)
-            for (auto& b : scan_files(mods_dir + "\\" + m + "\\content", ".bundle", false)) add(m, b.path);
+            for (auto& b : mod_bundles(mods_dir + "\\" + m)) add(m, b.path);
     }
     // the game: r4gui first, it holds the UI (blob has copies of some loading screens)
     std::vector<Found> bundles = scan_files(game + "\\content", ".bundle", true);

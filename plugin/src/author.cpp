@@ -241,7 +241,7 @@ bool compile_mod(const std::string& source, const std::string& ffdec, const std:
     for (auto& kv : runtime) names.push_back(kv.first);
     std::sort(names.begin(), names.end());
     if (ffdec.empty() || !fs::is_regular_file(fs::u8path(ffdec))) {
-        error = "FFDec not found: pass --ffdec <ffdec-cli.exe> or set UIXL_FFDEC (JPEXS FFDec, needs Java)";
+        error = "FFDec not found: pass --ffdec <ffdec-cli.exe>, set UIXL_FFDEC or FFDEC in local_paths.json (JPEXS FFDec, needs Java)";
         return false;
     }
 

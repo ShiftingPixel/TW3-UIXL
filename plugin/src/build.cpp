@@ -143,7 +143,7 @@ BuildResult build(const BuildOptions& opt) {
         // sees UIXL's output change. Stamping it would make both rebuild at every start (found in game test T2)
         if (lower(m) == "mod00000_itemxl") continue;
         stamp += "mod " + m + "\n";
-        add_found(scan_files(opt.mods_dir + "\\" + m + "\\content", ".bundle", false));
+        add_found(mod_bundles(opt.mods_dir + "\\" + m));
         std::vector<Found> own = scan_files(opt.mods_dir + "\\" + m + "\\uixl", "", true);
         add_found(own);
         for (auto& f : own) res.watch.push_back(f.path);
@@ -294,6 +294,8 @@ BuildResult build(const BuildOptions& opt) {
             std::string error;
             bool ok = false;
         };
+        std::map<size_t, std::vector<std::string>> star_missing;   // "*" hook -> why each file left it out
+        std::set<size_t> star_ok;                                    // "*" hooks that fit at least one file
         std::vector<std::pair<const std::string, std::vector<size_t>>*> files_to_check;
         for (auto& kv : by_file) files_to_check.push_back(&kv);
         std::vector<Read> reads(files_to_check.size());
@@ -315,8 +317,21 @@ BuildResult build(const BuildOptions& opt) {
                 kv.second.clear();
                 continue;
             }
+            std::vector<size_t> kept;   // the hooks that go into this file
             for (size_t i : kv.second) {
                 const ModHook& h = set.hooks[i];
+                // under "*", a target missing in one file only leaves that file out: it is an error when it is
+                // missing in every file that defines the class (checked after the loop)
+                bool bad = false;
+                auto hook_error = [&](const std::string& msg) {
+                    if (h.swf != "*") { mod_error(h.mod, msg); return; }
+                    bad = true;
+                    star_missing[i].push_back(msg);
+                };
+                struct Keep {
+                    std::vector<size_t>& kept; size_t i; bool& bad; const ModHook& h; std::set<size_t>& ok;
+                    ~Keep() { if (!bad) { kept.push_back(i); if (h.swf == "*") ok.insert(i); } }
+                } keep{kept, i, bad, h, star_ok};
                 if (h.kind == "texture") continue;   // checked when the file is written (patch_ui_file)
                 std::string at = h.where + ": " + f.name() + " " + h.cls + "." + h.member;
                 Abc* a = nullptr;
@@ -327,7 +342,7 @@ BuildResult build(const BuildOptions& opt) {
                     std::vector<std::string> all;
                     for (auto& x : base)
                         for (auto& in : x.instances) all.push_back(x.full_name_of(in.name));
-                    mod_error(h.mod, h.where + ": " + f.name() + " has no class " + h.cls + suggest(h.cls, all));
+                    hook_error(h.where + ": " + f.name() + " has no class " + h.cls + suggest(h.cls, all));
                     continue;
                 }
                 if (h.kind == "access") continue;   // the class is there: its accessors go in
@@ -341,7 +356,7 @@ BuildResult build(const BuildOptions& opt) {
                             std::string takes = fn->second.min == fn->second.max ? std::to_string(fn->second.min)
                                                 : std::to_string(fn->second.min) + " to " +
                                                       (fn->second.max < 0 ? std::string("any") : std::to_string(fn->second.max));
-                            mod_error(h.mod, at + ": " + h.function + " takes " + takes + " argument(s), !" + h.kind +
+                            hook_error(at + ": " + h.function + " takes " + takes + " argument(s), !" + h.kind +
                                                  " passes " + std::to_string(passed) + " (" + what + ")");
                         }
                         break;
@@ -352,18 +367,18 @@ BuildResult build(const BuildOptions& opt) {
                 if (parse_inner_key(h.member, ik)) {
                     std::string e2;
                     int mi = member_method(*a, c, ik.member, e2);
-                    if (mi < 0) { mod_error(h.mod, at + ": " + e2 + suggest(ik.member, names_of_members(*a, c))); continue; }
+                    if (mi < 0) { hook_error(at + ": " + e2 + suggest(ik.member, names_of_members(*a, c))); continue; }
                     AbcBody* bd = a->body_of((uint32_t)mi);
                     std::vector<size_t> places;
                     std::vector<std::string> seen;
-                    if (!bd) { mod_error(h.mod, at + ": " + ik.member + " has no code"); continue; }
+                    if (!bd) { hook_error(at + ": " + ik.member + " has no code"); continue; }
                     if (!inner_places(*a, *bd, ik, places, seen, e2)) {
                         std::string near = ik.what == "const" ? "" : suggest(ik.target, seen);
                         if (ik.what == "const" && !seen.empty() && seen.size() <= 12) {
                             near = "; its constants: ";
                             for (size_t q = 0; q < seen.size(); q++) near += (q ? ", " : "") + seen[q];
                         }
-                        mod_error(h.mod, at + ": " + e2 + near);
+                        hook_error(at + ": " + e2 + near);
                         continue;
                     }
                     if (h.kind == "filter") arity(3, "self, target, value");
@@ -377,7 +392,7 @@ BuildResult build(const BuildOptions& opt) {
                     bool own = false;
                     for (auto& tr : a->instances[c].traits) own |= a->name_of(tr.name) == nm;
                     if (own) {
-                        mod_error(h.mod, at + ": " + h.cls + " defines " + nm + " itself; use the key '" + nm + "'");
+                        hook_error(at + ": " + h.cls + " defines " + nm + " itself; use the key '" + nm + "'");
                         continue;
                     }
                     const AbcMethod* inherited = nullptr;
@@ -394,7 +409,7 @@ BuildResult build(const BuildOptions& opt) {
                         cn = b->instances[bc].super_name ? b->full_name_of(b->instances[bc].super_name) : "";
                     }
                     if (!inherited) {
-                        mod_error(h.mod, at + ": no base class of " + h.cls + " in " + f.name() + " has a method " + nm);
+                        hook_error(at + ": no base class of " + h.cls + " in " + f.name() + " has a method " + nm);
                         continue;
                     }
                     arity((h.kind == "wrap" ? 2 : 1) + (int)inherited->params.size(),
@@ -441,11 +456,11 @@ BuildResult build(const BuildOptions& opt) {
                         cn = b->instances[bc].super_name ? b->full_name_of(b->instances[bc].super_name) : "";
                     }
                     if (!owner.empty())
-                        mod_error(h.mod, at + ": !add makes a new method, but " + owner + " has a member " + h.member);
+                        hook_error(at + ": !add makes a new method, but " + owner + " has a member " + h.member);
                     continue;
                 }
-                if (!t) { mod_error(h.mod, at + ": no such member" + suggest(h.member, names)); continue; }
-                if (t->kind != want) { mod_error(h.mod, at + ": is " + kind_word(t->kind)); continue; }
+                if (!t) { hook_error(at + ": no such member" + suggest(h.member, names)); continue; }
+                if (t->kind != want) { hook_error(at + ": is " + kind_word(t->kind)); continue; }
                 const AbcMethod& m = a->methods[t->index];
                 int passed = (h.kind == "wrap" ? 2 : 1) + (int)m.params.size() + ((m.flags & ABC_NEED_REST) ? 1 : 0);
                 arity(passed, std::string("self") + (h.kind == "wrap" ? ", original" : "") + " and the method's " +
@@ -466,6 +481,15 @@ BuildResult build(const BuildOptions& opt) {
                                            "; " + h.mod + "'s hook acts on that mod's version");
                 }
             }
+            kv.second = std::move(kept);
+        }
+        for (auto& [i, msgs] : star_missing) {
+            const ModHook& h = set.hooks[i];
+            if (!star_ok.count(i)) { mod_error(h.mod, msgs.front()); continue; }
+            std::string first = msgs.front();
+            if (starts_with(first, h.where + ": ")) first = first.substr(h.where.size() + 2);
+            report.push_back("[*] " + h.where + ": " + h.cls + "." + h.member + " left out of " + std::to_string(msgs.size()) +
+                             " file(s) that do not fit (first: " + first + ")");
         }
         reads.clear();   // the parsed files are not needed any more: free them before the patching
         lap("check");
@@ -598,21 +622,26 @@ BuildResult build(const BuildOptions& opt) {
 
     // ---- does the game read the output? ----------------------------------
     {
-        auto self = ms.by_name.find(lower(UIXL_OUTPUT_MOD));
-        if (self != ms.by_name.end() && !self->second.enabled)
-            warnings.push_back(std::string(UIXL_OUTPUT_MOD) + " is disabled in mods.settings (Enabled=0): the game does "
+        for (auto& n : ms.notes) warnings.push_back(n);
+        const ModSettings::Entry* self = settings_of(UIXL_OUTPUT_MOD, ms);
+        if (self && !self->enabled)
+            warnings.push_back(std::string(UIXL_OUTPUT_MOD) + " is disabled in mods.settings (Enabled=0 or false): the game does "
                                "not read UIXL's result");
         std::set<std::string> told;
         for (auto& kv : out_files) {
             const UiFile& f = idx.files.at(lower(kv.first));
+            std::vector<std::string> shippers;   // the mods with this file, UIXL's output among them
+            for (auto& s : f.sources) if (!s.mod.empty()) shippers.push_back(s.mod);
+            shippers.push_back(UIXL_OUTPUT_MOD);
+            if (order_undetermined(shippers, ms))
+                warnings.push_back(kv.first + ": a mod with this file has a section in mods.settings without a valid "
+                                   "Priority, so it is not known whether the game reads UIXL's result. Give every mod "
+                                   "there a Priority, and " + std::string(UIXL_OUTPUT_MOD) + " the lowest");
             for (auto& s : f.sources) {
                 if (s.mod.empty()) continue;
-                auto e = ms.by_name.find(lower(s.mod));
-                if (e == ms.by_name.end() || !e->second.enabled) continue;   // not listed: UIXL's name comes first
-                if (self != ms.by_name.end() && (self->second.priority < e->second.priority ||
-                                                 (self->second.priority == e->second.priority &&
-                                                  lower(UIXL_OUTPUT_MOD) < lower(s.mod))))
-                    continue;
+                const ModSettings::Entry* e = settings_of(s.mod, ms);
+                if (e && !e->enabled) continue;
+                if (loads_before(UIXL_OUTPUT_MOD, s.mod, ms)) continue;
                 if (!told.insert(s.mod).second) continue;
                 warnings.push_back(s.mod + " replaces " + kv.first + " and is listed in mods.settings before " +
                                    UIXL_OUTPUT_MOD + ": the game reads that mod's file, not UIXL's result. Add [" +

@@ -1,7 +1,6 @@
 // Mod folders, load order, mods.settings and the build stamp. Taken from ItemXL's build.cpp (commit 8937cf9).
 //
-// Load order: mods.settings (Enabled=0 is skipped; the lowest Priority wins, so it is applied last); mods missing
-// there come after the listed ones, by name, like the game does without mods.settings.
+// Load order: as the game reads Mods\ and mods.settings (see mod_order and parse_mods_settings).
 #include <windows.h>
 
 #include "uixl.hpp"
@@ -63,46 +62,165 @@ std::vector<Found> scan_files(const std::string& dir, const char* ext, bool recu
     return out;
 }
 
-ModSettings read_mods_settings(const std::string& path) {
+// mods.settings as the game reads it: the load order is taken over from Smooth UI Remastered's merger
+// (https://github.com/exscape/SmoothUIRemastered, MIT), whose author found the rules in game, with the author's permission:
+// - a line starting with [ starts a section, named by the text up to ]; a line key=value sets a key in the section
+//   above it. Only Enabled and Priority, spelled so, count. A section that appears twice keeps its first values.
+// - Enabled: "true..." enables, "fals..." disables (any case), else a number disables it if it is 0; no key or no
+//   number: enabled. Priority: an optional sign and digits (5abc is 5); none, a negative number or one past
+//   2147483647: no priority.
+// - the game stops reading at a header without ] or whose name is empty or has a space or a non-ASCII character,
+//   at a line starting with =, and at any text before the first header. The sections below are ignored and noted.
+static std::string skip_start(const std::string& s) {
+    size_t i = 0;
+    while (i < s.size() && (unsigned char)s[i] <= 0x20) i++;
+    return s.substr(i);
+}
+static bool number_of(const std::string& value, long long& out) {
+    std::string v = skip_start(value);
+    size_t i = 0;
+    bool neg = false;
+    if (i < v.size() && (v[i] == '+' || v[i] == '-')) neg = v[i++] == '-';
+    size_t d = i;
+    long long n = 0;
+    for (; i < v.size() && v[i] >= '0' && v[i] <= '9'; i++)
+        if (n < 10000000000LL) n = n * 10 + (v[i] - '0');   // past the limit it stays past it
+    if (i == d) return false;
+    out = neg ? -n : n;
+    return true;
+}
+static bool means_enabled(const std::string* value) {
+    if (!value) return true;
+    std::string v = skip_start(*value);
+    std::string start = lower(v.substr(0, 4));
+    if (start == "true") return true;
+    if (start == "fals") return false;
+    long long n;
+    return !number_of(v, n) || n != 0;
+}
+static long priority_of(const std::string* value) {
+    long long n;
+    if (!value || !number_of(*value, n) || n < 0 || n > 2147483647LL) return -1;
+    return (long)n;
+}
+
+// UTF-16 with a byte order mark becomes UTF-8; UTF-8 (with or without one) stays.
+static std::string settings_text(const Bytes& b) {
+    if (b.size() >= 2 && ((b[0] == 0xFF && b[1] == 0xFE) || (b[0] == 0xFE && b[1] == 0xFF))) {
+        bool le = b[0] == 0xFF;
+        std::wstring w;
+        for (size_t i = 2; i + 1 < b.size(); i += 2)
+            w.push_back(le ? (wchar_t)(b[i] | (b[i + 1] << 8)) : (wchar_t)((b[i] << 8) | b[i + 1]));
+        int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), nullptr, 0, nullptr, nullptr);
+        std::string out(n, '\0');
+        WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), out.data(), n, nullptr, nullptr);
+        return out;
+    }
+    std::string s(b.begin(), b.end());
+    return starts_with(s, "\xEF\xBB\xBF") ? s.substr(3) : s;
+}
+
+ModSettings parse_mods_settings(const std::string& file_text) {
     ModSettings ms;
-    Bytes b;
-    if (path.empty() || !read_file(path, b)) return ms;
-    std::istringstream in(std::string(b.begin(), b.end()));
+    std::map<std::string, std::map<std::string, std::string>> merged;   // lower-case name: {key: its first value}
+    std::istringstream in(file_text);
     std::string line, section;
+    bool have = false;
+    int n = 0;
     while (std::getline(in, line)) {
-        line = trim(line);
-        if (starts_with(line, "\xEF\xBB\xBF")) line = line.substr(3);
-        if (line.empty() || line[0] == ';' || line[0] == '#') continue;
-        if (line[0] == '[' && line.back() == ']') { section = lower(line.substr(1, line.size() - 2)); ms.by_name[section]; continue; }
-        size_t eq = line.find('=');
-        if (eq == std::string::npos || section.empty()) continue;
-        std::string k = lower(trim(line.substr(0, eq))), v = trim(line.substr(eq + 1));
-        if (k == "enabled") ms.by_name[section].enabled = v != "0";
-        if (k == "priority") ms.by_name[section].priority = std::strtol(v.c_str(), nullptr, 10);
+        n++;
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        std::string text = skip_start(line);
+        bool stop = false;
+        if (!text.empty() && text[0] == '[') {
+            size_t close = text.find(']');
+            std::string name = close == std::string::npos ? "" : text.substr(1, close - 1);
+            for (unsigned char c : name) stop |= c <= 0x20 || c >= 0x80;
+            stop |= name.empty();
+            if (!stop) { section = lower(name); have = true; merged[section]; continue; }
+        } else if (!text.empty() && (text[0] == '=' || !have)) {
+            stop = true;
+        }
+        if (stop) {
+            ms.notes.push_back("mods.settings: the game stops reading at line " + std::to_string(n) + " (" + text +
+                               "), so it ignores everything below it. Fix or remove that line");
+            break;
+        }
+        size_t eq = text.find('=');
+        if (!have || eq == std::string::npos) continue;
+        std::string key = text.substr(0, eq);
+        if (key == "Enabled" || key == "Priority") merged[section].emplace(key, text.substr(eq + 1));
+    }
+    for (auto& kv : merged) {
+        auto get = [&](const char* k) -> const std::string* {
+            auto it = kv.second.find(k);
+            return it == kv.second.end() ? nullptr : &it->second;
+        };
+        ms.by_name[kv.first] = {means_enabled(get("Enabled")), priority_of(get("Priority"))};
     }
     return ms;
 }
 
+ModSettings read_mods_settings(const std::string& path) {
+    Bytes b;
+    if (path.empty() || !read_file(path, b)) return {};   // a missing file is an empty one
+    return parse_mods_settings(settings_text(b));
+}
+
+// Folders the game loads: "mod" and at least one character more, any case
+bool is_mod_folder(const std::string& name) {
+    return name.size() > 3 && lower(name.substr(0, 3)) == "mod";
+}
+
+std::vector<Found> mod_bundles(const std::string& mod_dir) {
+    std::error_code ec;
+    if (!fs::is_regular_file(fs::u8path(mod_dir + "\\content\\metadata.store"), ec)) return {};   // the game skips them
+    return scan_files(mod_dir + "\\content", ".bundle", false);
+}
+
+const ModSettings::Entry* settings_of(const std::string& mod, const ModSettings& ms) {
+    auto it = ms.by_name.find(lower(mod));
+    return it == ms.by_name.end() ? nullptr : &it->second;
+}
+
+// The game's comparison: mods with a section first, then the priorities if both have one and they differ, then the
+// lower-case names
+bool loads_before(const std::string& a, const std::string& b, const ModSettings& ms) {
+    const ModSettings::Entry* ea = settings_of(a, ms);
+    const ModSettings::Entry* eb = settings_of(b, ms);
+    if (!!ea != !!eb) return ea != nullptr;
+    if (ea && eb && ea->priority >= 0 && eb->priority >= 0 && ea->priority != eb->priority) return ea->priority < eb->priority;
+    return lower(a) < lower(b);
+}
+
+// A mod with a section but no valid Priority compares with every mod by name, the others by priority, so among mods
+// with sections the winner may depend on the game's sorting algorithm.
+bool order_undetermined(const std::vector<std::string>& shippers, const ModSettings& ms) {
+    int with_section = 0;
+    bool unordered = false;
+    for (auto& m : shippers)
+        if (const ModSettings::Entry* e = settings_of(m, ms)) {
+            with_section++;
+            unordered |= e->priority < 0;
+        }
+    return with_section >= 2 && unordered;
+}
+
+// The game's order (the first wins): the enabled mod folders, sorted with loads_before. UIXL's own output and Script Merger's folder are left out.
 std::vector<std::string> mod_order(const std::string& mods_dir, const ModSettings& ms) {
     const std::string own = lower(UIXL_OUTPUT_MOD);
-    std::vector<std::string> listed, rest;
+    std::vector<std::string> mods;
     for (auto& d : list_dirs(mods_dir)) {
         std::string l = lower(d);
+        if (!is_mod_folder(d)) continue;
         if (l == own || l == own + ".tmp" || l == own + ".old" || l == "mod0000_mergedfiles") continue;
-        auto it = ms.by_name.find(l);
-        if (it != ms.by_name.end()) { if (it->second.enabled) listed.push_back(d); }
-        else rest.push_back(d);
+        const ModSettings::Entry* e = settings_of(d, ms);
+        if (e && !e->enabled) continue;
+        mods.push_back(d);
     }
-    // the same priority: the lower-case names decide, as without one (as Smooth UI's merger reads the game)
-    std::sort(listed.begin(), listed.end(), [&](auto& a, auto& b) {
-        long pa = ms.by_name.at(lower(a)).priority, pb = ms.by_name.at(lower(b)).priority;
-        return pa != pb ? pa < pb : lower(a) < lower(b);
-    });
-    std::sort(rest.begin(), rest.end(), [](auto& a, auto& b) { return lower(a) < lower(b); });
-    std::vector<std::string> win_first = listed;
-    win_first.insert(win_first.end(), rest.begin(), rest.end());
-    std::reverse(win_first.begin(), win_first.end());
-    return win_first;
+    std::stable_sort(mods.begin(), mods.end(), [&](const std::string& a, const std::string& b) { return loads_before(a, b, ms); });
+    std::reverse(mods.begin(), mods.end());
+    return mods;
 }
 
 std::string now_text() {

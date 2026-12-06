@@ -81,3 +81,16 @@ FFDEC = P["FFDEC"]
 RUFFLE = P["RUFFLE"]
 MO2 = P["MO2"]
 REDKIT = P["REDKIT"]
+
+
+if __name__ == "__main__":
+    # py tools\paths.py: prints what was found; without local_paths.json, writes one with the found game and the
+    # other paths empty, to fill in
+    for _k in ("GAME", "FFDEC", "RUFFLE", "MO2", "REDKIT", "WORK"):
+        _v = GAME if _k == "GAME" else P[_k]
+        print(f"{_k:7} {_v or '(not set)'}{'' if not _v or os.path.exists(_v) else '  (does not exist)'}")
+    if not os.path.isfile(_local):
+        with open(_local, "w", encoding="utf-8") as _f:
+            json.dump({"GAME": GAME, "FFDEC": "", "RUFFLE": ""}, _f, indent=2)
+            _f.write("\n")
+        print(f"\nwrote {_local}: set FFDEC (and RUFFLE for the logic tests) there")

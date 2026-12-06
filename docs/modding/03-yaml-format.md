@@ -91,6 +91,10 @@ swf:
         populateItemData: !wrap mods.mymod.MyMod.wrapPopulate
 ```
 
+A class is not the same in every file: some copies lack members the others have. Under `"*"`, a key that does not
+fit a file only leaves that file out, and the report notes it in a `[*]` line. It is an error only when the key fits
+none of the files.
+
 Without `"*"`, only the named file's copy of the class is hooked. When the class is defined in other files too, the
 report warns ("defined in N other file(s) too ... only hud's copy is hooked"): the hook does not run where the game
 uses another copy. If that is what you want, the warning can stay; otherwise move the class under `"*"`.

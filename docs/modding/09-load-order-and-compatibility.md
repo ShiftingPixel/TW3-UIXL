@@ -8,9 +8,22 @@ manager, what happens when two mods cannot work together, and what happens after
 
 UIXL starts from the game's load order:
 
-- Mods listed in `mods.settings` (`Documents\The Witcher 3\mods.settings`) come first, by `Priority`. `Enabled=0`
-  mods are skipped.
-- Mods that are not listed follow, sorted by folder name, as the game does without `mods.settings`.
+- Only folders whose names start with `mod` are mods. A mod manager that disables a mod by renaming it (`~modFoo`)
+  takes it out, and so does any other name (`_modFoo`). A bundle without a `metadata.store` next to it is not read.
+- Mods with a section in `mods.settings` (`Documents\The Witcher 3\mods.settings`) come first. `Enabled=0` or
+  `Enabled=false` leaves out this mod.
+- Among them, a lower `Priority` comes first when both mods have one; otherwise the folder names decide. A
+  section without a valid `Priority` (none, or a negative number) still counts as listed.
+- Mods without a section follow, sorted by folder name, as the game does without `mods.settings`.
+
+These rules come from [Smooth UI Remastered](https://github.com/exscape/SmoothUIRemastered), used with the author's
+permission.
+
+UIXL reads `mods.settings` the way the game does: only the keys spelled `Enabled` and `Priority` count; when a
+section appears twice, its first values count; and the game stops reading the file at a line it cannot parse (a
+header without `]` or with a space in the name, a line starting with `=`, or text before the first header), so
+the game ignores everything below such a line. UIXL does the same, and the report warns so that you can fix
+the line.
 
 In the game's order, the mod at the **top** of the list wins: the lowest `Priority`, or the first folder name. The
 game reads it first, and a file it brings hides the same file of every mod below it.

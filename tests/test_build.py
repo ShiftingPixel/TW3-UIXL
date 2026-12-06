@@ -161,6 +161,21 @@ def run() -> list[str]:
     n = next((int(l.split(":")[1]) for l in r.stdout.splitlines() if l.startswith("files written:")), 0)
     if n < 20 or r.returncode:
         p.append(f"\"*\" on HudModuleBase: {n} files written, expected about 30; {r.stdout[-400:]}")
+    # "*": a member some copies of the class lack leaves those files out; only missing everywhere is an error
+    with open(star, "a", encoding="utf-8") as f:
+        f.write("      red.core.CoreMenu:\n        showAnimation: !after mods.uixltestb.TestB.afterHudConfig\n")
+    r, _ = build(mods, out)
+    if r.returncode or "ERRORS: 0" not in r.stdout or "[*]" not in r.stdout or "left out of" not in r.stdout:
+        p.append(f"\"*\" with a member missing in some files: {r.stdout[-600:]}")
+    with open(star, "a", encoding="utf-8") as f:
+        f.write("        noSuchMethodAnywhere: !after mods.uixltestb.TestB.afterHudConfig\n")
+    r, _ = build(mods, out)
+    if "noSuchMethodAnywhere: no such member" not in r.stdout:
+        p.append(f"\"*\" with a member missing in every file: expected an error; {r.stdout[-600:]}")
+    with open(star, encoding="utf-8") as f:
+        text = f.read()
+    with open(star, "w", encoding="utf-8") as f:
+        f.write(text[:text.index("      red.core.CoreMenu:")])
 
     # phase 16b: places inside a method and !override, checked against the file; errors name what is there
     inner = os.path.join(mods, "modBeta", "uixl", "inner.yaml")

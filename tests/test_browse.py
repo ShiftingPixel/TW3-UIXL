@@ -76,6 +76,33 @@ def mods() -> list[str]:
     line = listing("--settings", settings)
     if "modBeta" not in line.split()[1] or "modAlpha, game" not in line:
         p.append(f"load order with mods.settings: {line}")
+    # the game's rules for mods.settings (game 5.02, as Smooth UI Remastered's mods_settings.py found them)
+    for text, winner, why in [
+        ("[modAlpha]\nEnabled=false\n", "modBeta", "Enabled=false disables"),
+        ("[modBeta]\nEnabled=1\n", "modBeta", "a section without Priority loads before mods without one"),
+        ("[modAlpha]\nPriority=0\n[modBeta]\nPriority=-1\n", "modAlpha", "a negative Priority is no priority"),
+        ("[modBeta]\nPriority=0\n[modAlpha]\nPriority=5\n[modBeta]\nPriority=9\n", "modBeta",
+         "a section twice: the first value counts"),
+        ("[modAlpha]\nPriority=5\n[bad name]\n[modBeta]\nPriority=0\n", "modAlpha",
+         "the game stops reading at a header with a space"),
+        ("; a comment\n[modBeta]\nPriority=0\n", "modAlpha", "a line before the first header: the file is ignored"),
+        ("[modBeta]\npriority=0\n[modAlpha]\nPriority=5\n", "modAlpha",
+         "only Priority spelled so counts (then the names decide)"),
+    ]:
+        with open(settings, "w", encoding="utf-8") as f:
+            f.write(text)
+        line = listing("--settings", settings)
+        if line.split()[1].rstrip(",") != winner:
+            p.append(f"mods.settings, {why}: {line}")
+    # folders not named mod* and bundles without metadata.store are not loaded
+    shutil.copytree(os.path.join(mods_dir, "modBeta"), os.path.join(mods_dir, "_modAaa"))
+    shutil.copytree(os.path.join(mods_dir, "modBeta"), os.path.join(mods_dir, "modAaa"))
+    os.remove(os.path.join(mods_dir, "modAaa", "content", "metadata.store"))
+    line = listing()
+    if line.split()[1].rstrip(",") != "modAlpha":
+        p.append(f"a folder not named mod*, or without metadata.store, is not loaded: {line}")
+    shutil.rmtree(os.path.join(mods_dir, "_modAaa"))
+    shutil.rmtree(os.path.join(mods_dir, "modAaa"))
     r = subprocess.run([paths.CLI, "show", "hud", "red.game.witcher3.hud.Hud", "--game", paths.GAME, "--mods", mods_dir],
                        capture_output=True, text=True)
     if "(from modAlpha)" not in r.stdout:

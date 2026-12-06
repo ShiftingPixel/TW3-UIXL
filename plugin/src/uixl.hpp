@@ -422,10 +422,21 @@ std::vector<std::string> list_dirs(const std::string& dir);
 std::vector<Found> scan_files(const std::string& dir, const char* ext, bool recursive);
 
 struct ModSettings {
-    struct Entry { bool enabled = true; long priority = 0; };
-    std::map<std::string, Entry> by_name;   // lower-case folder name
+    struct Entry { bool enabled = true; long priority = -1; };   // -1: no valid Priority
+    std::map<std::string, Entry> by_name;   // lower-case section name
+    std::vector<std::string> notes;         // for the report: sections the game ignores, unclear ones
 };
 ModSettings read_mods_settings(const std::string& path);
+ModSettings parse_mods_settings(const std::string& file_text);
+const ModSettings::Entry* settings_of(const std::string& mod, const ModSettings& ms);
+// Folders in Mods\ the game loads: names starting with "mod" (a mod manager disables one by renaming it, e.g. ~mod).
+bool is_mod_folder(const std::string& name);
+// A mod's content\*.bundle; none without content\metadata.store, as the game ignores them then.
+std::vector<Found> mod_bundles(const std::string& mod_dir);
+// Whether mod a loads before mod b (so a's files win), by the game's rules.
+bool loads_before(const std::string& a, const std::string& b, const ModSettings& ms);
+// Whether the winner among mods that ship one file is unknown (a section without a valid Priority among them).
+bool order_undetermined(const std::vector<std::string>& shippers, const ModSettings& ms);
 // Mod folders in the order they apply: the winner last. UIXL's own output is left out.
 std::vector<std::string> mod_order(const std::string& mods_dir, const ModSettings& ms);
 // size and time of the DLL or EXE this code runs in: a new build of UIXL changes the stamp

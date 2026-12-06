@@ -9,16 +9,46 @@ the game's UI files.
 - The Witcher 3 Remastered, game version 5.0 or later
 - [TW3SE](https://www.nexusmods.com/witcher3/mods/13837), The Witcher 3 Script Extender
 - `UIXL.dll` in `<game>\bin\x64_dx12\tw3se\plugins\`
-- [`uixl-cli.exe`](11-cli.md), built from the source with `plugin\build.bat`: to look up the game's UI code, start a hook, compile and check a mod
+- [`uixl-cli.exe`](11-cli.md): to look up the game's UI code, start a hook, compile and check a mod. Download it
+  from GitHub, see [Getting the CLI](#getting-the-cli)
 - [JPEXS FFDec](https://github.com/jindrapetrik/jpexs-decompiler) (free, needs Java): compiles your ActionScript and
   lets you read the game's
 - A text editor. [VS Code](12-vscode.md) is recommended: UIXL gives it a schema with completion and checks.
 
 Players of your mod need TW3SE, UIXL, and your mod folder. They do not need FFDec or the CLI.
 
+## Getting the CLI
+
+Download `uixl-cli.exe` from the [latest release](https://github.com/ShiftingPixel/TW3-UIXL/releases/latest) on
+GitHub. GitHub builds it from the release's source code; its SHA-256 is next to it, and
+`gh attestation verify uixl-cli.exe --repo ShiftingPixel/TW3-UIXL` checks that it was built there.
+
+The CLI finds the game through Steam or GOG. Pass `--game` when it is elsewhere, and FFDec with `--ffdec`, or put
+both in a `local_paths.json` next to `uixl-cli.exe`:
+
+```json
+{
+  "GAME": "D:/Games/The Witcher 3",
+  "FFDEC": "C:/Tools/ffdec/ffdec-cli.exe"
+}
+```
+
+To build it yourself instead:
+
+1. Install Python 3 and the C++ compiler with `python -m pip install --user ziglang`, and clone the
+   [repository](https://github.com/ShiftingPixel/TW3-UIXL).
+2. In the repository, run `py tools\paths.py`. It finds the game, prints what it found, and writes
+   `local_paths.json`. Put the path of `ffdec-cli.exe` into its `FFDEC`, and correct `GAME` if needed.
+3. Run `plugin\build.bat cli`. It writes `uixl-cli.exe` into `plugin\out\`, which reads the same `local_paths.json`.
+
+[Building and testing](../contributing/01-building-and-testing.md) has the details, for when you want to change UIXL
+itself.
+
 ## 1. Make the mod folder
 
-A UIXL mod is an ordinary Witcher 3 mod folder with a `uixl` folder inside:
+A UIXL mod is an ordinary Witcher 3 mod folder with a `uixl` folder inside. You can make it by hand, or let
+[`uixl-cli new`](11-cli.md#new-file-class-method---kind-after---mod-name---out-mod-folder) make it with a first
+hook (step 3 shows how). It looks like this:
 
 ```
 <game>\Mods\

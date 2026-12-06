@@ -96,7 +96,7 @@ def version() -> None:
             continue
         ms, ls = struct.unpack_from("<II", data, at + 8)
         got = f"{ms >> 16}.{ms & 0xFFFF}.{ls >> 16}"
-        if got != want:
+        if got != want.split("-")[0]:   # the resource has only the numbers ("1.0.1" for "1.0.1-dev")
             p.append(f"{exe}: version resource {got}, version.hpp says {want}")
     step("version", p, want)
 
