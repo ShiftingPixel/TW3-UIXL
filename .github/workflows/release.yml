@@ -32,9 +32,18 @@ jobs:
       release: ${{ steps.v.outputs.release }}
       sha: ${{ steps.v.outputs.sha }}
     steps:
+      # the full hash of the ref (a short hash, a tag or a branch) from GitHub: only that one commit is fetched
+      - id: ref
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ inputs.ref }}
+        run: |
+          sha=$GITHUB_SHA
+          if [ -n "$REF" ]; then sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$REF" --jq .sha); fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
         with:
-          ref: ${{ inputs.ref || github.sha }}
+          ref: ${{ steps.ref.outputs.sha }}
           sparse-checkout: |
             plugin/src/version.hpp
             CHANGELOG.md
