@@ -9,7 +9,7 @@ package mods.uixlt3
 	import flash.utils.getDefinitionByName;
 
 	/**
-	 * Game test T3 (phases 14, 15): the mod's symbols in the HUD (made by code, with their own timelines and a text
+	 * Game test T3: the mod's symbols in the HUD (made by code, with their own timelines and a text
 	 * in the game's font), and the HUD's texture atlas replaced by a negative of it (uixl\hud_negative.dds).
 	 */
 	public class T3
@@ -37,7 +37,7 @@ package mods.uixlt3
 			field.y = 8;
 			box.addChild(field);
 			(self as DisplayObjectContainer).addChild(box);
-			line("UIXL GAME TEST T3 (phases 14, 15)");
+			line("UIXL GAME TEST T3");
 
 			var icon:MovieClip;
 			try

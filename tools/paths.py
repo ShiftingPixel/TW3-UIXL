@@ -5,7 +5,7 @@ Needed by everything:
 Optional:
   FFDEC       ffdec-cli.exe of JPEXS FFDec: builds the runtime (tools/build_runtime.py)
   RUFFLE      ruffle.exe (Ruffle desktop): plays the runtime's logic test (tests/test_runtime_logic.py)
-  MO2         the MO2 instance with the game (game tests are copied into its mods folder)
+  MO2         a Mod Organizer 2 instance, for tests/game_t5/build_t5.py only (it copies mods into it)
   REDKIT      the REDkit folder (wcc_lite)
 
 Set a path in local_paths.json in the project root (not in git), or as UIXL_<NAME>, e.g.
@@ -60,7 +60,7 @@ P = {
     "WORK": os.path.join(tempfile.gettempdir(), "uixl-tests"),     # the tests' work folder
     "FFDEC": "",   # ffdec-cli.exe (JPEXS); only to build the runtime and for the FFDec checks
     "RUFFLE": "",  # ruffle.exe; only for the runtime logic test
-    "MO2": "",     # MO2 instance; for game tests
+    "MO2": "",     # Mod Organizer 2 instance; tests/game_t5 only
     "REDKIT": "",  # REDkit folder
 }
 _local = os.path.join(ROOT, "local_paths.json")

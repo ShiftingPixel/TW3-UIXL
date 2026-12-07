@@ -1,4 +1,4 @@
-// Hooks into a UI file (plan 3.2, 3.3, phase 8): trampolines in the game's ABC, the runtime and the mods' code as
+// Hooks into a UI file: trampolines in the game's ABC, the runtime and the mods' code as
 // DoABC tags of their own.
 //
 // Trampoline for method M of class C:
@@ -70,7 +70,7 @@ bool add_trampoline(Abc& a, const std::string& cls, const std::string& method, c
     int k = a.find_class(cls);
     if (k < 0) { error = "class " + cls + " not found"; return false; }
     if (method == "constructor") return add_constructor_hook(a, k, chain, error);
-    // the key: "name", "get name", "set name", "static name" (phase 16)
+    // the key: "name", "get name", "set name", "static name"
     int kind = ABC_METHOD;
     std::string name = method, tag;
     bool is_static = false;
@@ -316,7 +316,7 @@ bool add_method(Abc& a, const std::string& cls, const std::string& method, const
     return true;
 }
 
-// ------------------------------------------------------------------------------------- the file ----
+// ----- the file -----
 
 bool locked_package(const std::string& pkg) {
     static const char* locked[] = {"uixl", "red", "scaleform", "flash", "fl", "com", "mx", "adobe"};
@@ -341,7 +341,7 @@ void set_hook_stats(bool on) { g_hook_stats = on; }
 
 std::string hook_chain(const std::string& cls, const std::string& method, const std::vector<HookSpec>& hooks) {
     std::string chain = cls + "." + method;
-    if (g_hook_debug) chain += ";d";   // the runtime reports every call of this chain (phase 17, UIXL.ini debug=1)
+    if (g_hook_debug) chain += ";d";   // the runtime reports every call of this chain (UIXL.ini debug=1)
     if (g_hook_stats) chain += ";s";   // UIXL.ini stats=1: calls and time per hook, logged every 10 s
     for (auto& h : hooks) {
         const char* k = h.kind == "before" ? "b" : h.kind == "after" ? "a" : h.kind == "wrap" ? "w" :
@@ -470,7 +470,7 @@ bool patch_ui_file(const Bytes& redswf, const std::vector<HookSpec>& hooks, cons
         while (k < abcs.size() && abcs[k].find_class(cls) < 0) k++;
         return k;
     };
-    // hooks inside a method first (phase 16b): their places are found in the method as it is, before a trampoline
+    // hooks inside a method first: their places are found in the method as it is, before a trampoline
     // moves it; all keys of one method go in at once
     std::vector<std::pair<std::string, std::string>> inner_methods;   // (class, member)
     std::map<std::pair<std::string, std::string>, std::vector<std::pair<InnerKey, std::string>>> inner;
@@ -586,7 +586,7 @@ bool patch_ui_file(const Bytes& redswf, const std::vector<HookSpec>& hooks, cons
         if (!add_accessors(abcs[k], c, error)) { errors.push_back(error); continue; }
         changed[k] = true;
     }
-    // texture: an image of a mod replaces a texture of the file (phase 15); the first in the order wins
+    // texture: an image of a mod replaces a texture of the file; the first in the order wins
     std::map<int, Bytes> replaced;
     std::map<std::string, std::string> tex_by;   // texture linkage -> mod
     bool code = done || !access.empty();
@@ -668,7 +668,7 @@ bool patch_ui_file(const Bytes& redswf, const std::vector<HookSpec>& hooks, cons
     std::vector<SwfTag> ours;
     ours.push_back(swf_doabc_tag(DoAbc{1, "uixl", runtime_abc()}));
     for (auto* m : used) ours.push_back(swf_doabc_tag(DoAbc{1, m->mod, m->abc}));
-    // the mods' graphics (phase 14): new ids above the file's, then one SymbolClass and ExportAssets for all mods
+    // the mods' graphics: new ids above the file's, then one SymbolClass and ExportAssets for all mods
     uint32_t next = 1;
     std::set<std::string> export_names;
     swf_walk(w.tags, [&](SwfTag& t, int) {

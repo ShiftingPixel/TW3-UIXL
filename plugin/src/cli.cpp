@@ -1,4 +1,11 @@
-// uixl-cli: the same core as UIXL.dll, for tests and for mod authors.
+// uixl-cli: the same core as UIXL.dll, as a command-line program for mod authors and for the tests.
+//
+// Commands (usage() lists them; docs/modding/11-cli.md explains the ones for mod authors):
+//   for mod authors   compile, new, check, schema, and browsing: list, classes, show, search, textures, where, where-set
+//   for the tests     yaml, unpack, pack, tags, roundtrip-*, runtime, patch, pack-content, mods, build
+//   not listed        game-classes, uixl-ws (tests/test_game.py), insert-check, hash-text (diagnosis)
+//
+// GAME and FFDEC come from the arguments, the environment or local_paths.json (local_path below).
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
@@ -320,8 +327,8 @@ static int cmd_roundtrip(const std::string& game, const std::string& folder) {
     return problems || files == 0 ? 1 : 0;
 }
 
-// ------------------------------------------------------------------------------------- browsing ----
-// Output lines are made so an author can copy the file name, class and member key into the YAML (plan 3.5).
+// ----- browsing -----
+// Output lines are made so an author can copy the file name, class and member key into the YAML.
 
 static bool is_game(const std::string& dir) {
     std::error_code ec;
@@ -557,6 +564,43 @@ static int cmd_where(const std::vector<std::string>& a) {
     return 0;
 }
 
+// game-classes: every class of the UI files read, with the hashes of its copies ("<class> <hash>,<hash> <files>
+// <first file>"),
+// sorted; tests/test_game.py compares it with the last game version's
+static int cmd_game_classes(const std::vector<std::string>& a) {
+    UiIndex idx;
+    if (!load_index(a, idx)) return 2;
+    std::map<std::string, std::map<uint64_t, int>> copies;   // class -> hash -> files
+    std::map<std::string, std::string> first;                // class -> the first file (by name) that defines it
+    for (auto& kv : idx.files) {
+        std::vector<Abc> abcs;
+        std::string error;
+        if (!ui_read_abcs(kv.second.sources.front().entry, abcs, error)) {
+            std::printf("! %s: %s\n", kv.second.name().c_str(), error.c_str());
+            continue;
+        }
+        for (auto& abc : abcs)
+            for (size_t k = 0; k < abc.instances.size(); k++)
+            {
+                std::string n = abc.full_name_of(abc.instances[k].name);
+                copies[n][abc_class_hash(abc, (int)k)]++;
+                if (!first.count(n) || kv.second.name() < first[n]) first[n] = kv.second.name();
+            }
+    }
+    for (auto& kv : copies) {
+        std::string hashes;
+        int files = 0;
+        for (auto& h : kv.second) {
+            char b[17];
+            std::snprintf(b, sizeof b, "%016llx", (unsigned long long)h.first);
+            hashes += (hashes.empty() ? "" : ",") + std::string(b);
+            files += h.second;
+        }
+        std::printf("%s %s %d %s\n", kv.first.c_str(), hashes.c_str(), files, first[kv.first].c_str());
+    }
+    return 0;
+}
+
 // where the code of a file sets the field <name> itself, or a size or place of the object read as <name> (x, y, width,
 // height, scaleX, scaleY, visible, alpha): the methods to hook for a layout fix
 static int cmd_where_set(const std::vector<std::string>& a) {
@@ -764,7 +808,7 @@ static int cmd_schema(const std::vector<std::string>& a) {
                 std::string props = "\"constructor\": {\"type\": [\"string\", \"array\"], \"description\": \"!after only: runs at the end of the constructor\"}";
                 for (int st = 0; st < 2; st++)
                     for (auto& t : st ? abc.classes[k].traits : abc.instances[k].traits) {
-                        if (t.kind != ABC_METHOD && t.kind != ABC_GETTER && t.kind != ABC_SETTER) continue;   // keys of phase 16 too
+                        if (t.kind != ABC_METHOD && t.kind != ABC_GETTER && t.kind != ABC_SETTER) continue;   // getters, setters
                         std::string mk = member_key(abc, t, st == 1);
                         props += (props.empty() ? "" : ", ") + jstr(mk) + ": {\"type\": [\"string\", \"array\"], \"description\": " +
                                  jstr(visibility(abc, t.name) + " " + abc.name_of(t.name) + signature(abc, t.index) +
@@ -1007,7 +1051,7 @@ int main(int argc, char** argv) {
                 Bytes data;
                 if (!read_file(a[i + 2], data)) { std::fprintf(stderr, "cannot read %s\n", a[i + 2].c_str()); return 1; }
                 if (data.size() > 3 && (data[0] == 'F' || data[0] == 'C') && data[1] == 'W' && data[2] == 'S') {
-                    // a mod's .swf: its code blocks, its graphics with the first (phase 14)
+                    // a mod's .swf: its code blocks, its graphics with the first
                     ModSwf ms;
                     std::string error;
                     if (!read_mod_swf(data, ms, error)) { std::fprintf(stderr, "%s: %s\n", a[i + 2].c_str(), error.c_str()); return 1; }
@@ -1101,8 +1145,10 @@ int main(int argc, char** argv) {
     if (c == "show" && a.size() >= 3) return cmd_show(a);
     if (c == "search" && a.size() >= 2) return cmd_search(a);
     if (c == "where" && a.size() >= 2) return cmd_where(a);
+    if (c == "game-classes") return cmd_game_classes(a);   // tests: the game's UI classes and their copies
+    if (c == "uixl-ws") { std::printf("%s", uixl_script("", 0, 0).c_str()); return 0; }   // tests: the script UIXL writes
     if (c == "where-set" && a.size() >= 3) return cmd_where_set(a);
-    if (c == "insert-check") {   // not in the usage: code before every return of every method of the game (phase 16)
+    if (c == "insert-check") {   // not in the usage: code before every return of every method of the game
         UiIndex idx;
         if (!load_index(a, idx)) return 2;
         size_t bodies = 0, bad = 0;

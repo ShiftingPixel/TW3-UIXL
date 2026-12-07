@@ -32,7 +32,7 @@ package rtest
 			run("not found", ";a|A|" + M + "nope;a|B|" + M + "afterB", 3, "O3,aB3", 3, 1);
 			run("not found reported once", ";a|A|" + M + "nope;a|B|" + M + "afterB", 3, "O3,aB3", 3, 0);   // same chain again
 			run("no hooks", "", 3, "O3", 3, 0);
-			run("debug: one message per call", ";d;a|A|" + M + "afterA", 3, "O3,aA3", 3, 1);   // phase 17
+			run("debug: one message per call", ";d;a|A|" + M + "afterA", 3, "O3,aA3", 3, 1);   // UIXL.ini debug=1
 			check("debug message text", Log.lines[Log.lines.length - 1] == "debug: c.Target.m (0 before, 0 wrap, 0 replace, 1 after)",
 				Log.lines[Log.lines.length - 1]);
 			originalThrows();

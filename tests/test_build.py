@@ -1,4 +1,4 @@
-"""The build at game start (plan phase 10): uixl-cli build on test mods, the game from tools/paths.py.
+"""The build at game start: uixl-cli build on test mods, the game from tools/paths.py.
 
 Checks: the hooked file is in the output bundle and reads back with the runtime and the mods' code (read through
 uixl-cli itself, as a mod folder of its own); a second build without changes keeps the output (and is fast); a
@@ -89,7 +89,7 @@ def run() -> list[str]:
     elif secs > 1:
         p.append(f"a build without changes took {secs:.2f}s (goal: under 1s)")
 
-    # ItemXL's output, rewritten at each of its builds, does not make UIXL build again (game test T2)
+    # ItemXL's output, rewritten at each of its builds, does not make UIXL build again
     ix = os.path.join(mods, "mod00000_ItemXL", "content")
     os.makedirs(ix)
     with open(os.path.join(ix, "blob0.bundle"), "wb") as f:
@@ -127,14 +127,14 @@ def run() -> list[str]:
     r, _ = build(mods, out, settings=settings)
     if "modAWholeHud replaces" in r.stdout:
         p.append("the warning about mods.settings stays with UIXL's output listed first")
-    # the same priority: the names decide, and mod00000_UIXL comes before modAWholeHud (phase 18)
+    # the same priority: the names decide, and mod00000_UIXL comes before modAWholeHud
     with open(settings, "w", encoding="utf-8") as f:
         f.write("[modAWholeHud]\nEnabled=1\nPriority=0\n[mod00000_UIXL]\nEnabled=1\nPriority=0\n")
     r, _ = build(mods, out, settings=settings)
     if "modAWholeHud replaces" in r.stdout:
         p.append("the same priority: UIXL's output should win by its name")
 
-    # Smooth UI's merger took UIXL's output as its copy (phase 18): UIXL would hook it again
+    # Smooth UI's merger took UIXL's output as its copy: UIXL would hook it again
     package = os.path.join(mods, "mod0000_SmoothUI_MergedPatches")
     shutil.copytree(os.path.join(out, "content"), os.path.join(package, "content"),
                     ignore=shutil.ignore_patterns("scripts"))
@@ -143,7 +143,7 @@ def run() -> list[str]:
     r, _ = build(mods, out, settings=settings)
     if "(base: mod0000_SmoothUI_MergedPatches)" in r.stdout or "Smooth UI's merger patched UIXL's output" not in r.stdout:
         p.append("the merger's copy of UIXL's output as the base is not explained: " + r.stdout[-400:])
-    # a mod.io mod with hud.redswf (phase 18): it loads before every mod in Mods
+    # a mod.io mod with hud.redswf: it loads before every mod in Mods
     modio = os.path.join(work, "modio", "123", "content")
     os.makedirs(modio)
     shutil.copy(os.path.join(package, "content", "blob0.bundle"), modio)
@@ -177,7 +177,7 @@ def run() -> list[str]:
     with open(star, "w", encoding="utf-8") as f:
         f.write(text[:text.index("      red.core.CoreMenu:")])
 
-    # phase 16b: places inside a method and !override, checked against the file; errors name what is there
+    # places inside a method and !override, checked against the file; errors name what is there
     inner = os.path.join(mods, "modBeta", "uixl", "inner.yaml")
     with open(inner, "w", encoding="utf-8") as f:
         f.write("$code: beta.swf\nswf:\n  hud:\n    class:\n      red.game.witcher3.hud.Hud:\n"
@@ -190,7 +190,7 @@ def run() -> list[str]:
                  "no base class of red.game.witcher3.hud.Hud in hud has a method nope",
                  "defines configUI itself; use the key 'configUI'"):
         if want not in r.stdout:
-            p.append(f"phase 16b checks: expected {want!r}; " + r.stdout.split("ERRORS:")[-1][:600])
+            p.append(f"inner checks: expected {want!r}; " + r.stdout.split("ERRORS:")[-1][:600])
     with open(inner, "w", encoding="utf-8") as f:
         f.write("$code: beta.swf\nswf:\n  hud:\n    class:\n      red.game.witcher3.hud.Hud:\n"
                 "        configUI call dispatchEvent: !before mods.uixltestb.TestB.beforeHudConfig\n"
@@ -198,10 +198,10 @@ def run() -> list[str]:
                 "        override onCoreInit: !after mods.uixltestb.TestB.afterHudConfig\n")
     r, _ = build(mods, out)
     if r.returncode or "ERRORS: 0" not in r.stdout:
-        p.append("phase 16b: a valid call, const and override do not build: " + r.stdout[-600:])
+        p.append("inner: a valid call, const and override do not build: " + r.stdout[-600:])
     os.remove(inner)
 
-    # a damaged hud.redswf as the base (phase 19): an error for hud, the other files are still written
+    # a damaged hud.redswf as the base: an error for hud, the other files are still written
     loose = os.path.join(work, "broken", *r"gameplay\gui_new\swf\hud\hud.redswf".split("\\"))
     os.makedirs(os.path.dirname(loose))
     with open(test_redswf.extract_sample(), "rb") as f:
@@ -217,7 +217,7 @@ def run() -> list[str]:
     shutil.rmtree(os.path.join(mods, "modABrokenHud"))
     build(mods, out)
 
-    # the WitcherScript part (phase 17): the native, the four UI script classes, the hint (none without errors)
+    # the WitcherScript part: the native, the four UI script classes, the hint (none without errors)
     ws_path = os.path.join(out, "content", "scripts", "local", "uixl.ws")
     ws = open(ws_path, encoding="utf-8").read() if os.path.isfile(ws_path) else ""
     for want in ("import function UIXL_Log(text : string) : bool;", "@addMethod(CR4ScriptedHud)", "@addMethod(CR4Menu)",

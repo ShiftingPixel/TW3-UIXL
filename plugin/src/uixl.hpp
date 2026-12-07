@@ -22,7 +22,7 @@
 
 namespace uixl {
 
-// ------------------------------------------------------------------ util ----
+// ----- util -----
 
 std::string lower(std::string s);
 // a texture name as a mod may write it: lower case, without the {...} the game's export adds (it changes with a patch)
@@ -43,16 +43,16 @@ void make_dirs(const std::string& dir);
 void parallel_for(size_t n, const std::function<void(size_t)>& fn, unsigned threads);
 unsigned build_threads();   // the threads a build uses: every logical processor
 
-// ----------------------------------------------------------- compression ----
+// ----- compression -----
 
 // zlib stream (header + deflate); false when the output would pass `limit` bytes
 bool zlib_inflate(const uint8_t* src, size_t n, Bytes& out, size_t limit = (size_t)-1);
 // The largest file UIXL reads from a bundle or unpacks from a SWF (the game's largest UI file: 21 MB); a larger
-// stated size is a damaged or made-up file, and would only cost memory (phase 19)
+// stated size is a damaged or made-up file, and would only cost memory
 const size_t MAX_FILE_SIZE = (size_t)256 << 20;
 bool lz4_block_decompress(const uint8_t* src, size_t n, Bytes& out, size_t size);
 
-// ---------------------------------------------------------------- bundle ----
+// ----- bundle -----
 
 struct BundleEntry {
     std::string bundle;  // file path of the bundle
@@ -64,7 +64,7 @@ struct BundleEntry {
 std::vector<BundleEntry> bundle_entries(const std::string& path);
 bool bundle_read(const BundleEntry& e, Bytes& out);
 
-// ------------------------------------------------------------------ yaml ----
+// ----- yaml -----
 
 struct Value;
 using Map = std::vector<std::pair<std::string, Value>>;
@@ -98,7 +98,7 @@ Value yaml_resolve_scalar(const std::string& plain);   // plain scalar -> null/b
 std::string to_json(const Value& v);                     // for the tests
 bool yaml_tag_known(const std::string& name);   // the project's tags, without "!" (defined outside yaml.cpp)
 
-// ------------------------------------------------------------------ cr2w ----
+// ----- cr2w -----
 
 struct Cr2w {
     uint32_t version = 164, flags = 0, build = 0, table_count = 6;
@@ -121,14 +121,14 @@ struct Cr2w {
     bool remove_prop(Export& e, const std::string& prop);
 };
 
-// ------------------------------------------------------------------ pack ----
+// ----- pack -----
 
 std::vector<std::string> walk_order(const std::vector<std::string>& paths);
 // Writes blob0.bundle and metadata.store into content_dir.
 bool write_content(const std::string& content_dir, const std::map<std::string, Bytes>& files, std::string& error);
 
-// ---------------------------------------------------------------- redswf ----
-// redswf.cpp (after Smooth UI's redswf.py), deflate.cpp
+// ----- redswf -----
+// redswf.cpp (after Smooth UI Remastered's redswf.py), deflate.cpp
 
 Bytes zlib_deflate(const uint8_t* src, size_t n);   // zlib stream, fixed Huffman codes
 
@@ -148,7 +148,7 @@ struct RedSwf {
     Bytes with_swf(const Bytes& swf, const std::map<int, Bytes>& replaced = {}) const;
 };
 
-// texture.cpp (phase 15): the CSwfTexture chunks, images of mods
+// texture.cpp: the CSwfTexture chunks, images of mods
 struct SwfTexture {
     int chunk = -1;
     std::string linkage, compression;   // "hud{f037a0b8}_i3.dds", "TCM_DXTAlpha"
@@ -172,7 +172,7 @@ struct SwfFile {
 bool swf_unpack(const Bytes& swf, SwfFile& out, std::string& error);
 Bytes swf_pack(const SwfFile& f, const std::string& sig);   // sig decides compression
 
-// ------------------------------------------------------------------- swf ----
+// ----- swf -----
 // swf.cpp: the tags of a SWF body (SwfFile::body)
 
 enum : uint16_t {
@@ -211,7 +211,7 @@ std::string swf_frame_label(const SwfTag& t);
 int swf_character_id(const SwfTag& t);
 void swf_walk(std::vector<SwfTag>& tags, const std::function<void(SwfTag&, int depth)>& fn, int depth = 0);
 
-// ------------------------------------------------------------------- abc ----
+// ----- abc -----
 // abc.cpp: the AVM2 bytecode of a DoABC tag
 
 enum : uint8_t {
@@ -325,9 +325,9 @@ uint64_t abc_method_hash(const Abc& a, uint32_t method);   // signature and code
 std::string abc_class_text(const Abc& a, int cls);   // what the hash is taken of (for diagnosis)
 std::string abc_method_text(const Abc& a, uint32_t method);   // the same for one method: copies compare
 
-// ---------------------------------------------------------------- browse ----
-// browse.cpp: the UI files the game reads, from its bundles and the mods' (plan 3.1: the base of a file is the
-// copy of the first mod in the load order that has one, else the game's)
+// ----- browse -----
+// browse.cpp: the UI files the game reads, from its bundles and the mods' (the base of a file is the copy of
+// the first mod in the load order that has one, else the game's)
 
 struct UiSource {
     std::string mod;          // "" = the game
@@ -349,22 +349,22 @@ struct UiIndex {
 // the SWF's ABC blocks of a .redswf (read and checked); false and error if the file cannot be read
 bool ui_read_abcs(const BundleEntry& e, std::vector<Abc>& out, std::string& error);
 
-// --------------------------------------------------------------- runtime ----
+// ----- runtime -----
 // runtime_abc.cpp, made by tools/build_runtime.py: UIXL's runtime (package uixl) as ABC
 extern const char* const RUNTIME_VERSION;
 extern const char* const RUNTIME_SOURCES_SHA256;
 Bytes runtime_abc();
 std::vector<std::pair<std::string, std::string>> runtime_sources();   // (path below runtime/src, text) for compile
 
-// ----------------------------------------------------------------- hooks ----
-// hooks.cpp: trampolines (plan 3.3) and the blocks UIXL adds to a UI file (3.2)
+// ----- hooks -----
+// hooks.cpp: trampolines and the blocks UIXL adds to a UI file
 
 struct HookSpec {
     std::string cls, method;   // "red.game.witcher3.hud.Hud", "configUI"
     std::string kind;          // before, after, wrap, replace, add, access (method and function empty)
     std::string mod, function; // the mod (folder name) and its "package.Class.function"
 };
-// inner.cpp (phase 16b): hooks inside a method ("<member> call|const|read|write <target>[#n]") and !override
+// inner.cpp: hooks inside a method ("<member> call|const|read|write <target>[#n]") and !override
 struct InnerKey {
     std::string member, what, target;   // "configUI", "call", "updateMinimap"
     int nth = 0;                        // the n-th place (from 1); 0: every place
@@ -388,7 +388,7 @@ struct ModCode {
     double fps = 0;                 // the frame rate of the mod's .swf (its graphics' timelines play at the file's)
 };
 
-// graphics.cpp (phase 14): the definitions of a mod's .swf, taken into a UI file with new character ids
+// graphics.cpp: the definitions of a mod's .swf, taken into a UI file with new character ids
 bool mod_graphics(const Swf& s, std::vector<SwfTag>& out, std::string& error);
 bool graphic_refs(const SwfTag& t, std::vector<size_t>& refs, std::string& error);
 bool remap_graphics(std::vector<SwfTag>& tags, uint32_t& next, std::vector<std::pair<uint16_t, std::string>>& classes,
@@ -402,7 +402,7 @@ bool add_trampoline(Abc& a, const std::string& cls, const std::string& method, c
                     std::string& error);
 // The .redswf with the hooks (in load order), the runtime and the code of each mod that has a hook here.
 // A hook that cannot be set is an error for that hook; the others still go in. false when nothing went in.
-// uixl.Access (plan 3.4): public uixl$get$<key>(name):* and uixl$set$<key>(name, value) on the class, reading and
+// uixl.Access: public uixl$get$<key>(name):* and uixl$set$<key>(name, value) on the class, reading and
 // writing any member by name (private ones too) through MultinameL with the namespaces of the class's members.
 // key: the class name with "." and ":" as "_"
 std::string accessor_key(const std::string& cls);
@@ -413,7 +413,7 @@ bool locked_package(const std::string& pkg);   // uixl, red, scaleform, flash, .
 bool patch_ui_file(const Bytes& redswf, const std::vector<HookSpec>& hooks, const std::vector<ModCode>& mods,
                    Bytes& out, std::vector<std::string>& errors, std::vector<std::string>& notes);
 
-// --------------------------------------------------------------- modlist ----
+// ----- modlist -----
 
 #define UIXL_OUTPUT_MOD "mod00000_UIXL"
 
@@ -443,8 +443,8 @@ std::vector<std::string> mod_order(const std::string& mods_dir, const ModSetting
 std::string own_binary_stamp();
 std::string now_text();
 
-// ------------------------------------------------------------------ mods ----
-// mods.cpp: Mods\<mod>\uixl\*.yaml and the .swf of their $code (plan 3.5)
+// ----- mods -----
+// mods.cpp: Mods\<mod>\uixl\*.yaml and the .swf of their $code
 
 struct ModFunction {
     bool is_static = false, is_public = false;
@@ -452,12 +452,12 @@ struct ModFunction {
 };
 struct ModSwf {
     std::string mod, path;                 // path relative to the mod folder
-    std::vector<std::string> classes;      // classes it defines ("mods.loadouts.Loadouts")
-    std::vector<std::string> functions;    // public static methods ("mods.loadouts.Loadouts.onConfigUI")
+    std::vector<std::string> classes;      // classes it defines ("mods.uixlexampleclock.Clock")
+    std::vector<std::string> functions;    // public static methods ("mods.uixlexampleclock.Clock.afterConfigUI")
     std::vector<std::string> uses;         // classes of UIXL's runtime it uses ("uixl.Pixel", "uixl.style.Game")
     std::map<std::string, ModFunction> methods;   // every method of its classes, "class.name"
     std::vector<Bytes> abcs;               // its DoABC blocks
-    std::vector<SwfTag> graphics;          // its definitions and symbols (phase 14)
+    std::vector<SwfTag> graphics;          // its definitions and symbols
     double fps = 0;                        // its frame rate
 };
 struct ModHook {
@@ -475,8 +475,8 @@ struct ModSet {
 bool read_mod_swf(const Bytes& data, ModSwf& out, std::string& error);
 ModSet load_mods(const std::string& mods_dir, const ModSettings& ms);
 
-// ----------------------------------------------------------------- build ----
-// build.cpp: the build at game start (plan 3.1)
+// ----- build -----
+// build.cpp: the build at game start
 
 struct BuildOptions {
     std::string game;            // game folder
@@ -487,7 +487,7 @@ struct BuildOptions {
     std::string modio_dir;       // the game's mod.io mods ("": <%PUBLIC%>\mod.io\8254\mods)
     bool force = false;          // build even when nothing changed
     bool stats = false;          // UIXL.ini stats=1: the runtime counts the calls of every hook and logs them
-    bool debug = false;          // UIXL.ini debug=1: the runtime reports every hook call (phase 17)
+    bool debug = false;          // UIXL.ini debug=1: the runtime reports every hook call
     bool dry_run = false;        // check only (uixl-cli check): no stamp, nothing written; the report in the result
     bool live = false;           // the check while the game runs: one thread only, the watching thread of low priority
     std::set<std::string> only_mods;   // not empty: read and patch only the UI files these mods (lower case) hook
@@ -506,8 +506,8 @@ BuildResult build(const BuildOptions& opt);
 std::string uixl_script(const std::string& build_id, int errors, int conflicts,
                         const std::vector<std::string>& incompatible = {});
 
-// ---------------------------------------------------------------- author ----
-// author.cpp: tools for mod authors (phase 13)
+// ----- author -----
+// author.cpp: tools for mod authors
 
 // the .as files below source -> out_swf (one DoABC block), with FFDec; UIXL's runtime is known but left out
 bool compile_mod(const std::string& source, const std::string& ffdec, const std::string& out_swf, std::string& error,

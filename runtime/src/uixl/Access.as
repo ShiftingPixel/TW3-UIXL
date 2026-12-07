@@ -7,7 +7,7 @@ package uixl
 	/**
 	 * Members of the game's objects that AS3 does not let a mod reach (private, protected, internal):
 	 *   Access.get(self, "entriesDic"), Access.set(self, "_visible", true), Access.call(self, "updateLayout", 1, 2)
-	 * Public members need no Access (self.name works). No Proxy: Scaleform does not support it (plan S9).
+	 * Public members need no Access (self.name works). No Proxy: Scaleform does not support it.
 	 *
 	 * UIXL adds accessors uixl$get$<class> and uixl$set$<class> to every class a mod hooks, to their base classes in
 	 * the same file, and to the classes under access: in the YAML. Access tries them from the object's own class up
@@ -69,7 +69,7 @@ package uixl
 		}
 
 		// The member through the accessors, own class first. A member the accessor's namespaces do not reach throws
-		// in Flash but reads as undefined in Scaleform (game test T2): both mean "try the base class".
+		// in Flash but reads as undefined in Scaleform: both mean "try the base class".
 		private static function find(self:Object, name:String):*
 		{
 			var list:Array = accessors(self);

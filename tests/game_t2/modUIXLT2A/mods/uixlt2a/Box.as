@@ -51,7 +51,7 @@ package mods.uixlt2a
 		public static function show():void
 		{
 			if (field == null) return;
-			var out:Array = ["UIXL GAME TEST T2 (phases 9-12, built by UIXL.dll)"];
+			var out:Array = ["UIXL GAME TEST T2 (built by UIXL.dll)"];
 			keys.sort();
 			for (var i:int = 0; i < keys.length; i++) out.push(keys[i] + "  " + texts[keys[i]]);
 			out.push("");

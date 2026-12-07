@@ -1,4 +1,4 @@
-// ABC, the AVM2 bytecode file of a DoABC tag (plan phase 5): read, change, write.
+// ABC, the AVM2 bytecode file of a DoABC tag: read, change, write.
 //
 // Layout (AVM2 overview, chapter 4): u16 minor, u16 major, constant pools (int, uint, double, string, namespace,
 // ns_set, multiname; each stored as count+1 with an implicit entry 0), methods, metadata, instances and classes
@@ -362,8 +362,8 @@ Bytes Abc::write() const {
     return out;
 }
 
-// Every index points into its pool or table (plan phase 5: limits, as ItemXL phase 14). Code is not decoded here
-// (phase 16); exception ranges are checked against the code length.
+// Every index points into its pool or table. Code is not decoded here (abc_code.cpp does that); exception ranges
+// are checked against the code length.
 bool Abc::check(std::string& error) const {
     auto bad = [&](const std::string& what, uint64_t v) { error = what + " " + std::to_string(v) + " out of range"; return false; };
     auto str = [&](uint32_t i) { return i < strings.size(); };
@@ -434,7 +434,7 @@ bool Abc::check(std::string& error) const {
     return true;
 }
 
-// ------------------------------------------------------------------------------- pool additions ----
+// ----- pool additions -----
 
 uint32_t Abc::string(const std::string& s) {
     for (size_t k = 1; k < strings.size(); k++) if (strings[k] == s) return (uint32_t)k;
@@ -476,7 +476,7 @@ uint32_t Abc::qname(uint32_t ns_index, const std::string& name) {
     return multiname(m);
 }
 
-// --------------------------------------------------------------------------------------- names ----
+// ----- names -----
 
 std::string Abc::name_of(uint32_t mn_index) const {
     if (!mn_index || mn_index >= multinames.size()) return "*";

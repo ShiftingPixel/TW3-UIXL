@@ -49,6 +49,7 @@ How UIXL works inside, for anyone who wants to change or improve the code.
 | [File formats](contributing/04-file-formats.md) | Bundles, `.redswf`, SWF, ABC, textures |
 | [Game behavior](contributing/05-game-behavior.md) | What was confirmed in the game and what the code relies on |
 | [Guidelines](contributing/06-guidelines.md) | Conventions for changes and pull requests |
+| [After a game update](contributing/07-game-updates.md) | What to check after a patch of the game, with `tests/test_game.py` |
 
 ## Outside this documentation
 

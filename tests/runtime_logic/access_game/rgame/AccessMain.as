@@ -31,7 +31,7 @@ package rgame
 			check("!add failing: undefined and reported", r === undefined && Log.lines.length == before + 1, true,
 				String(r) + " / " + Log.lines[Log.lines.length - 1]);
 			check("wrap on a method", attempt(function():* { return t.work(5); }), 105);
-			// phase 16
+			// getters, setters, static methods, constructors
 			var k:Kinds = new Kinds(1);
 			check("constructor !after (switch, loop)", k.path, "one.|x+after(1,x)");
 			check("constructor !after, first return (catch)", new Kinds(-1).path, "caught+after(-1,x)");
@@ -42,7 +42,7 @@ package rgame
 			k.level = 4;
 			check("before on a setter, filter on its write", k.path + "/" + k.level, "set4/114");
 			check("wrap on a static method", attempt(function():* { return Kinds.twice(5); }), 11);
-			// phase 16b: helper(1) = 2, helper(2) + 1000 (only the 2nd call), bonus 5 * 2, const 30 -> 60
+			// inside a method: helper(1) = 2, helper(2) + 1000 (only the 2nd call), bonus 5 * 2, const 30 -> 60
 			k.path = "";
 			check("call #2, read, const in one method", attempt(function():* { return k.sum(1); }), 2 + 1004 + 10 + 60);
 			check("before on a void call (self and target)", k.path, "<true>n");

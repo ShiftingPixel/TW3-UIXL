@@ -1,11 +1,11 @@
-// The build at game start (plan 3.1, phases 10 and 11), from ItemXL's build.cpp.
+// The build at game start, from ItemXL's build.cpp.
 //
 //   1. stamp: UIXL's build, the runtime, the game's and the mods' bundles, the mods' uixl folders, mods.settings;
 //      the same stamp as last time -> nothing to do
 //   2. the mods' YAML and code (mods.cpp)
 //   3. checks of each hook against the file it goes into (class, method, number of arguments, a whole-file mod that
 //      changed the method, the class in other files); a mod with an error is left out, the others are built
-//   4. each hooked file: its base (the copy that wins without UIXL: plan 3.1), hooks, code and runtime in (hooks.cpp)
+//   4. each hooked file: its base (the copy that wins without UIXL), hooks, code and runtime in (hooks.cpp)
 //   5. written into <out_mod>.tmp, moved into <out_mod> file by file, leftovers of older builds removed:
 //        <out_mod>\content\blob0.bundle + metadata.store    the hooked files
 //        <out_mod>\uixl_report.txt                          what was done, conflicts, errors, warnings
@@ -112,7 +112,7 @@ BuildResult build(const BuildOptions& opt) {
         lap_start = now;
     };
 
-    // ---- stamp ---------------------------------------------------------
+    // ----- stamp -----
     ModSettings ms = read_mods_settings(opt.mods_settings);
     std::vector<std::string> applied = mod_order(opt.mods_dir, ms);
     std::string stamp = std::string("UIXL ") + UIXL_VERSION + "\nbuilt " + own_binary_stamp() + "\nruntime " +
@@ -130,7 +130,7 @@ BuildResult build(const BuildOptions& opt) {
     };
     add_found(scan_files(opt.game + "\\content", ".bundle", true));
     add_found(scan_files(opt.game + "\\dlc", ".bundle", true));
-    // mod.io mods (phase 18): the game loads them before every mod in Mods, so a UI file of theirs hides UIXL's
+    // mod.io mods: the game loads them before every mod in Mods, so a UI file of theirs hides UIXL's
     std::string modio = opt.modio_dir;
     if (modio.empty()) {
         const char* pub = std::getenv("PUBLIC");
@@ -140,7 +140,7 @@ BuildResult build(const BuildOptions& opt) {
     add_found(modio_bundles);
     for (auto& m : applied) {
         // ItemXL's output (XML only, no UI files) is rewritten at every start in which ItemXL builds; ItemXL in turn
-        // sees UIXL's output change. Stamping it would make both rebuild at every start (found in game test T2)
+        // sees UIXL's output change. Stamping it would make both rebuild at every start
         if (lower(m) == "mod00000_itemxl") continue;
         stamp += "mod " + m + "\n";
         add_found(mod_bundles(opt.mods_dir + "\\" + m));
@@ -156,7 +156,7 @@ BuildResult build(const BuildOptions& opt) {
         return res;
     }
 
-    // ---- the mods ------------------------------------------------------
+    // ----- the mods -----
     ModSet set = load_mods(opt.mods_dir, ms);
     std::vector<std::string> errors = set.errors, warnings, conflicts, report = set.report;
     std::set<std::string> failed;   // mods with an error: left out
@@ -169,7 +169,7 @@ BuildResult build(const BuildOptions& opt) {
             if (starts_with(e, m + ": ")) failed.insert(m);
     lap("mods");
 
-    // ---- checks --------------------------------------------------------
+    // ----- checks -----
     std::map<std::string, Bytes> out_files;   // depot path -> hooked .redswf
     std::vector<std::string> lines;           // per file: base and chains
     UiIndex idx;
@@ -362,7 +362,7 @@ BuildResult build(const BuildOptions& opt) {
                         break;
                     }
                 };
-                // a place inside a method (phase 16b): the member, then the place in its code as it is in the base
+                // a place inside a method: the member, then the place in its code as it is in the base
                 InnerKey ik;
                 if (parse_inner_key(h.member, ik)) {
                     std::string e2;
@@ -386,7 +386,7 @@ BuildResult build(const BuildOptions& opt) {
                         report.push_back("[places] " + at + ": " + std::to_string(places.size()) + " places");
                     continue;
                 }
-                // override name (phase 16b): a method the class inherits from a base class in this file
+                // override name: a method the class inherits from a base class in this file
                 if (starts_with(h.member, "override ")) {
                     std::string nm = h.member.substr(9);
                     bool own = false;
@@ -417,7 +417,7 @@ BuildResult build(const BuildOptions& opt) {
                               std::to_string(inherited->params.size()));
                     continue;
                 }
-                // the key (phase 16): name, get name, set name, static name, constructor
+                // the key: name, get name, set name, static name, constructor
                 int want = ABC_METHOD;
                 std::string name = h.member;
                 bool is_static = false;
@@ -495,7 +495,7 @@ BuildResult build(const BuildOptions& opt) {
         lap("check");
     }
 
-    // ---- the files -----------------------------------------------------
+    // ----- the files -----
     // the hooked methods' fingerprints of the last build ("<file> <class>.<key> <hash>" per line)
     std::string fingerprints;
     std::map<std::string, std::string> old_fingerprints;
@@ -548,7 +548,7 @@ BuildResult build(const BuildOptions& opt) {
     parallel_for(patches.size(), [&](size_t i) {
         Patch& p = patches[i];
         Bytes in;
-        try {   // an error in one file leaves the others (phase 19)
+        try {   // an error in one file leaves the others
             if (!bundle_read(p.f->sources.front().entry, in)) return;
             p.read = true;
             p.ok = patch_ui_file(in, p.specs, p.code, p.out, p.errs, p.notes);
@@ -570,8 +570,8 @@ BuildResult build(const BuildOptions& opt) {
         Bytes& out = p.out;
         for (auto& e : errs) {
             errors.push_back(f.name() + ": " + e);
-            // Smooth UI's merger took UIXL's output as the copy to patch (UIXL loaded first), and UIXL now takes the
-            // merger's result as its base: each would build on the other's output (plan phase 18)
+            // Smooth UI's merger patched UIXL's output (UIXL loaded first) and UIXL takes the merger's result as
+            // its base: each would build on the other's output
             if (lower(base.mod) == "mod0000_smoothui_mergedpatches" && e.find("runtime already") != std::string::npos)
                 errors.back() += "; Smooth UI's merger patched UIXL's output, and UIXL would hook that again. UIXL and "
                                  "the merger cannot yet build on each other's copy of this file";
@@ -620,7 +620,7 @@ BuildResult build(const BuildOptions& opt) {
     }
     lap("patch");
 
-    // ---- does the game read the output? ----------------------------------
+    // ----- does the game read the output? -----
     {
         for (auto& n : ms.notes) warnings.push_back(n);
         const ModSettings::Entry* self = settings_of(UIXL_OUTPUT_MOD, ms);
@@ -650,14 +650,14 @@ BuildResult build(const BuildOptions& opt) {
         }
     }
 
-    // ---- mod.io mods that ship a hooked file ----------------------------
+    // ----- mod.io mods that ship a hooked file -----
     for (auto& b : modio_bundles)
         for (auto& e : bundle_entries(b.path))
             if (std::any_of(out_files.begin(), out_files.end(), [&](auto& kv) { return lower(kv.first) == lower(e.name); }))
                 warnings.push_back("a mod.io mod changes " + e.name + " (" + b.path + "): mod.io mods load before "
                                    "every mod in Mods, so the game reads its file, not UIXL's result");
 
-    // ---- output --------------------------------------------------------
+    // ----- output -----
     std::string stage = opt.out_mod + ".tmp";
     std::error_code sec;
     if (!opt.dry_run) fs::remove_all(fs::u8path(stage), sec);

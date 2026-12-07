@@ -1,4 +1,4 @@
-// Tools for mod authors (plan phase 13): compiling a mod's AS3 with FFDec, a skeleton for a new hook.
+// Tools for mod authors: compiling a mod's AS3 with FFDec, a skeleton for a new hook.
 //
 // compile: FFDec's -importScript only replaces classes a SWF already has, so a stub SWF with an empty class for each
 // .as file is made first and the sources are compiled over it (the way of dev-tools/build-as3.py in Smooth UI
@@ -12,6 +12,7 @@
 #include <cctype>
 #include <filesystem>
 #include <functional>
+#include <regex>
 #include <set>
 
 #include "uixl.hpp"
@@ -90,7 +91,7 @@ Bytes swf_with_abcs(const std::vector<DoAbc>& abcs) {
     return swf_pack(f, "FWS");
 }
 
-// the .as files below a folder as class names ("mods.loadouts.Loadouts") -> file
+// the .as files below a folder as class names ("mods.uixlexampleclock.Clock") -> file
 std::map<std::string, std::string> class_files(const std::string& dir) {
     std::map<std::string, std::string> out;
     std::error_code ec;
@@ -218,6 +219,19 @@ size_t empty_unreached(Abc& abc, std::string& error) {
     return emptied;
 }
 
+// AS3's reserved words, which cannot name a package; with contextual, also the words reserved only in some places
+// (get, set, static, ...), which new avoids too
+bool as3_reserved(const std::string& w, bool contextual) {
+    static const std::set<std::string> reserved = {
+        "as", "break", "case", "catch", "class", "const", "continue", "default", "delete", "do", "else", "extends",
+        "false", "finally", "for", "function", "if", "implements", "import", "in", "instanceof", "interface",
+        "internal", "is", "new", "null", "package", "private", "protected", "public", "return", "super", "switch",
+        "this", "throw", "true", "try", "typeof", "use", "var", "void", "while", "with"};
+    static const std::set<std::string> context = {"each", "get", "set", "namespace", "include", "dynamic", "final",
+                                                  "native", "override", "static", "to"};
+    return reserved.count(w) || (contextual && context.count(w));
+}
+
 }  // namespace
 
 bool compile_mod(const std::string& source, const std::string& ffdec, const std::string& out_swf, std::string& error,
@@ -237,6 +251,28 @@ bool compile_mod(const std::string& source, const std::string& ffdec, const std:
             return false;
         }
         names.push_back(kv.first);
+        for (auto& part : split(kv.first, '.'))
+            if (as3_reserved(part, false)) {   // FFDec then compiles nothing and says nothing
+                error = kv.second + ": '" + part + "' is a reserved word of AS3 and cannot be part of a package name";
+                return false;
+            }
+        // the package and class it declares against its path: FFDec compiles a mismatch under the declared name and
+        // often reports only a later error (another class of the package "is not an existing type")
+        Bytes text;
+        if (read_file(kv.second, text)) {
+            static const std::regex pkg_re(R"(\bpackage\s+([\w.]*))"),
+                cls_re(R"(\bpublic\s+(?:(?:final|dynamic)\s+)*(?:class|interface)\s+(\w+))");
+            std::string t(text.begin(), text.end());
+            std::smatch pm, cm;
+            if (std::regex_search(t, pm, pkg_re) && std::regex_search(t, cm, cls_re)) {
+                std::string declared = pm[1].str().empty() ? cm[1].str() : pm[1].str() + "." + cm[1].str();
+                if (declared != kv.first) {
+                    error = kv.second + ": declares " + declared + ", but its path makes it " + kv.first +
+                            " (the package and class must match the folders and the file name, case included)";
+                    return false;
+                }
+            }
+        }
     }
     for (auto& kv : runtime) names.push_back(kv.first);
     std::sort(names.begin(), names.end());
@@ -305,12 +341,38 @@ bool compile_mod(const std::string& source, const std::string& ffdec, const std:
     }
     std::vector<std::string> defined, stubs;
     for (auto& in : abc.instances) {
-        defined.push_back(abc.full_name_of(in.name));
+        std::string n = abc.full_name_of(in.name);
+        if (n.find('$') != std::string::npos) continue;   // a class outside the package block: private to its file
+        defined.push_back(n);
         AbcBody* b = abc.body_of(in.iinit);
         if (b && b->code == Bytes(EMPTY_METHOD, EMPTY_METHOD + sizeof EMPTY_METHOD)) stubs.push_back(defined.back());
     }
     std::sort(defined.begin(), defined.end());
-    if (defined != names || !stubs.empty()) {
+    if (defined != names && stubs.empty()) {
+        // FFDec compiled a class under another name than its file's path: the package or class name in the file
+        // does not match the path, often only in case (FFDec says nothing then)
+        std::vector<std::string> missing, extra;
+        std::set_difference(names.begin(), names.end(), defined.begin(), defined.end(), std::back_inserter(missing));
+        std::set_difference(defined.begin(), defined.end(), names.begin(), names.end(), std::back_inserter(extra));
+        if (missing.empty()) {   // all files compiled as named: a file has a second public class
+            error = "a file holds only one public class, named like the file; also defined:";
+            for (auto& n : extra) error += " " + n;
+            error += " (move it into a file of its own, or make it a class after the package block)";
+            return false;
+        }
+        error = "the package and class in a file must match its path below the source folder, case included:";
+        for (auto& n : missing) {
+            std::string rel = n;
+            std::replace(rel.begin(), rel.end(), '.', '\\');
+            error += " " + rel + ".as does not define " + n + ";";
+        }
+        if (!extra.empty()) {
+            error += " defined instead:";
+            for (auto& n : extra) error += " " + n;
+        }
+        return false;
+    }
+    if (!stubs.empty()) {
         error = "compile errors";
         if (!stubs.empty()) {
             error += " in";
@@ -335,7 +397,7 @@ bool compile_mod(const std::string& source, const std::string& ffdec, const std:
     return true;
 }
 
-// ------------------------------------------------------------------------------------------ new ----
+// ----- new -----
 
 namespace {
 
@@ -364,15 +426,34 @@ std::string default_return(const std::string& type) {
 
 bool new_hook(const NewHook& h, const Abc* abc, int cls, std::vector<std::string>& written, std::string& note,
               std::string& error) {
-    static const std::set<std::string> kinds = {"before", "after", "wrap", "replace", "add"};
-    if (!kinds.count(h.kind)) { error = "kind " + h.kind + ": before, after, wrap, replace or add"; return false; }
+    static const std::set<std::string> kinds = {"before", "after", "wrap", "replace", "add", "filter", "set"};
+    if (!kinds.count(h.kind)) { error = "kind " + h.kind + ": before, after, wrap, replace, add, filter or set"; return false; }
+    // a place inside a method ("configUI call dispatchEvent", "configUI read SPEED", "configUI const 30")
+    InnerKey ik;
+    bool inner = parse_inner_key(h.method, ik);
+    if (inner) {
+        bool fits = ik.what == "call"    ? h.kind == "before" || h.kind == "after" || h.kind == "wrap" || h.kind == "replace"
+                    : ik.what == "const" ? h.kind == "set"
+                                         : h.kind == "filter";
+        if (!fits) {
+            error = "'" + ik.what + "' takes " +
+                    (ik.what == "call" ? std::string("before, after, wrap or replace") : ik.what == "const" ? "set" : "filter");
+            return false;
+        }
+    } else if (h.kind == "filter" || h.kind == "set") {
+        error = h.kind + " is for a place inside a method: \"" + h.method +
+                (h.kind == "set" ? " const <value>\"" : " read <field>\" or \"" + h.method + " write <field>\"");
+        return false;
+    }
+    const std::string method = inner ? ik.member : h.method;
     std::string pkg;
     std::string mod = h.mod;
     for (char c : lower(starts_with(lower(mod), "mod") && mod.size() > 3 ? mod.substr(3) : mod))
         if (std::isalnum((unsigned char)c)) pkg += c;
-    if (pkg.empty() || std::isdigit((unsigned char)pkg[0])) pkg = "m" + pkg;
+    if (pkg.empty() || std::isdigit((unsigned char)pkg[0]) || as3_reserved(pkg, true)) pkg = "m" + pkg;
     std::string cls_name = cap(pkg), fqcn = "mods." + pkg + "." + cls_name;
-    std::string fn = h.kind == "add" ? h.method : h.kind + cap(h.method);
+    std::string fn = h.kind == "add" ? h.method : h.kind + cap(inner ? ik.target : h.method);
+    for (auto& c : fn) if (!std::isalnum((unsigned char)c) && c != '_') c = '_';
 
     // the hook function, with the game method's signature
     std::set<std::string> imports;
@@ -383,8 +464,8 @@ bool new_hook(const NewHook& h, const Abc* abc, int cls, std::vector<std::string
     } else {
         const AbcTrait* t = nullptr;
         for (auto& tr : abc->instances[cls].traits)
-            if (abc->name_of(tr.name) == h.method && tr.kind == ABC_METHOD) t = &tr;
-        if (!t) { error = h.cls + " has no method " + h.method + " (uixl-cli show " + h.file + " " + h.cls + ")"; return false; }
+            if (abc->name_of(tr.name) == method && tr.kind == ABC_METHOD) t = &tr;
+        if (!t) { error = h.cls + " has no method " + method + " (uixl-cli show " + h.file + " " + h.cls + ")"; return false; }
         const AbcMethod& m = abc->methods[t->index];
         if (h.kind == "wrap") params += ", original:Function";
         size_t first_optional = m.params.size() - std::min(m.options.size(), m.params.size());
@@ -407,7 +488,23 @@ bool new_hook(const NewHook& h, const Abc* abc, int cls, std::vector<std::string
         if (h.kind == "replace" || h.kind == "wrap") ret = m.ret ? as3_type(*abc, m.ret, imports) : "*";
     }
     std::string body;
-    if (h.kind == "wrap") {
+    if (inner) {   // a place inside the method: the function gets the place's values, not the method's arguments
+        sig = "(a place in " + method + ")";
+        call.clear();
+        if (h.kind == "filter") {
+            params = "self:Object, target:Object, value:*";
+            ret = "*";
+            body = "\t\t\treturn value;\r\n";
+        } else if (h.kind == "wrap") {
+            params = "self:Object, target:Object, original:Function, ... args";
+            ret = "*";
+            body = "\t\t\treturn original.apply(null, args);\r\n";
+        } else {
+            params = "self:Object, target:Object, ... args";
+            ret = h.kind == "replace" ? "*" : "void";
+            body = h.kind == "replace" ? "\t\t\treturn null;\r\n" : "";
+        }
+    } else if (h.kind == "wrap") {
         body = ret == "void" ? "\t\t\toriginal(" + call + ");\r\n" : "\t\t\treturn original(" + call + ");\r\n";
     } else if (h.kind == "replace" && ret != "void") {
         body = "\t\t\treturn " + (default_return(ret).empty() ? "null" : default_return(ret)) + ";\r\n";
@@ -423,7 +520,8 @@ bool new_hook(const NewHook& h, const Abc* abc, int cls, std::vector<std::string
     std::error_code ec;
     fs::path as = dir / "src" / "mods" / fs::u8path(pkg) / fs::u8path(cls_name + ".as");
     Bytes old;
-    if (read_file(as.u8string(), old)) {
+    if (h.kind == "set") {   // a new constant: no code
+    } else if (read_file(as.u8string(), old)) {
         std::string text(old.begin(), old.end());
         if (text.find("function " + fn + "(") != std::string::npos) {
             error = as.u8string() + " has a function " + fn + " already";
@@ -447,16 +545,20 @@ bool new_hook(const NewHook& h, const Abc* abc, int cls, std::vector<std::string
         fs::create_directories(as.parent_path(), ec);
         if (!write_file(as.u8string(), text.data(), text.size())) { error = "cannot write " + as.u8string(); return false; }
     }
-    written.push_back(as.u8string());
+    if (h.kind != "set") written.push_back(as.u8string());
 
     // the YAML: new, or the lines to add
     fs::path yaml = dir / "uixl" / fs::u8path(pkg + ".yaml");
-    std::string entry = h.method + ": !" + h.kind + " " + fqcn + "." + fn;
+    std::string entry = h.kind == "set" ? h.method + ": !set " + ik.target   // the same value: to be changed
+                                        : h.method + ": !" + h.kind + " " + fqcn + "." + fn;
+    if (h.kind == "set") note += "!set: replace " + ik.target + " with the new value (of the same type)\n";
     if (fs::exists(yaml, ec)) {
         note += "add to " + yaml.u8string() + " (below swf: " + h.file + ": class: " + h.cls + "):\n  " + entry + "\n";
     } else {
-        std::string text = "# " + mod + ": UIXL hooks. Compile the code: uixl-cli compile src uixl\\" + pkg + ".swf\r\n" +
-                           "$code: " + pkg + ".swf\r\nswf:\r\n  " + h.file + ":\r\n    class:\r\n      " + h.cls +
+        std::string text = (h.kind == "set" ? "# " + mod + ": UIXL hooks\r\n"
+                                            : "# " + mod + ": UIXL hooks. Compile the code: uixl-cli compile src uixl\\" +
+                                                  pkg + ".swf\r\n$code: " + pkg + ".swf\r\n") +
+                           "swf:\r\n  " + h.file + ":\r\n    class:\r\n      " + h.cls +
                            ":\r\n        " + entry + "\r\n";
         fs::create_directories(yaml.parent_path(), ec);
         if (!write_file(yaml.u8string(), text.data(), text.size())) { error = "cannot write " + yaml.u8string(); return false; }

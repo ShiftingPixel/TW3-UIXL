@@ -1,8 +1,8 @@
-"""Loading the mods' UIXL files (plan phase 9): uixl-cli mods on each folder of tests/cases.
+"""Loading the mods' UIXL files: uixl-cli mods on each folder of tests/cases.
 
 A case: <case>/Mods/<mod>/uixl/*.yaml, optionally <case>/mods.settings, <case>/swfs.txt (the .swf files to make
 from tests/game/<name>.abc: "<path below Mods> = <name>"), and <case>/expected.txt, the output uixl-cli must print.
-With <case>/build.txt the case is also built against the game (uixl-cli build, plan phases 10, 11) and the report
+With <case>/build.txt the case is also built against the game (uixl-cli build) and the report
 (without its first line: time and date) is part of the output.
 The case is copied to the work folder with its .swf files made there (no binaries in git).
 

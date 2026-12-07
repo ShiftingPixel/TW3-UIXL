@@ -1,4 +1,4 @@
-"""Graphics from a mod's .swf (plan phase 14): uixl-cli patch puts a mod's definitions and symbols into a file.
+"""Graphics from a mod's .swf: uixl-cli patch puts a mod's definitions and symbols into a file.
 
 The mod's .swf is made here: a bitmap (DefineBitsLossless2), a shape filled with it (DefineShape3), a solid shape
 (DefineShape), a font that is only a name ($NormalFont, DefineFont3 without glyphs), a text field with it
@@ -22,7 +22,7 @@ from tools import as3build, paths  # noqa: E402
 import test_runtime_logic  # noqa: E402
 
 HOOKS = ["ggame.GfxMain.show=after:modG:rmodg.GfxMod.afterShow",
-         "ggame.GameClip.frame2=after:modG:rmodg.GfxMod.afterFrame2"]   # a frame script (phase 16)
+         "ggame.GameClip.frame2=after:modG:rmodg.GfxMod.afterFrame2"]   # a frame script
 DEFINES = {2, 6, 7, 10, 11, 14, 20, 21, 22, 32, 33, 34, 35, 36, 37, 39, 46, 48, 60, 75, 83, 84, 87, 90, 91}
 
 
@@ -208,7 +208,7 @@ def run() -> tuple[list[str], str]:
         p.append("no SymbolClass entry for rmodg.MyIcon on one of the mod's new ids")
     if "timelines" in r.stdout:
         p.append("a frame-rate warning for the same frame rate: " + r.stdout.strip())
-    # another frame rate (Smooth UI's 60 fps files, phase 18): the symbol's timeline plays at the file's rate
+    # another frame rate (such as Smooth UI Remastered's files): the symbol's timeline plays at the file's rate
     fast = bytearray(mod_swf(mod))
     struct.pack_into("<H", fast, 9, 60 << 8)
     r2 = patch(bytes(fast), os.path.join(work, "fast.swf"))

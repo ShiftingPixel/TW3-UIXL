@@ -1,4 +1,4 @@
-"""Browsing the game's UI files (plan phase 6): list, classes, show, search, where. The game alone (--mods none)."""
+"""Browsing the game's UI files: list, classes, show, search, where. The game alone (--mods none)."""
 import os
 import subprocess
 import sys
@@ -76,7 +76,7 @@ def mods() -> list[str]:
     line = listing("--settings", settings)
     if "modBeta" not in line.split()[1] or "modAlpha, game" not in line:
         p.append(f"load order with mods.settings: {line}")
-    # the game's rules for mods.settings (game 5.02, as Smooth UI Remastered's mods_settings.py found them)
+    # the game's rules for mods.settings (from Smooth UI Remastered's mods_settings.py)
     for text, winner, why in [
         ("[modAlpha]\nEnabled=false\n", "modBeta", "Enabled=false disables"),
         ("[modBeta]\nEnabled=1\n", "modBeta", "a section without Priority loads before mods without one"),

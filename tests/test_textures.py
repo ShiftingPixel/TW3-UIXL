@@ -1,4 +1,4 @@
-"""Textures (plan phase 15): uixl-cli textures, replacing a texture of the game's hud.redswf with a DDS or a PNG.
+"""Textures: uixl-cli textures, replacing a texture of the game's hud.redswf with a DDS or a PNG.
 
 Checks: textures lists the HUD atlas; --export writes it as a DDS, and that DDS put back gives the same data; a PNG
 of the same size is encoded as DXT5 close to its pixels (decoded here); errors for another size of an atlas, an

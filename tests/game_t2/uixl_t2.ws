@@ -1,4 +1,4 @@
-// UIXL game test T2: WitcherScript calls a method that a mod added to the HUD with !add, (UIXL's own uixl.ws takes the runtime's log, phase 17).
+// UIXL game test T2: WitcherScript calls a method that a mod added to the HUD with !add (UIXL's own uixl.ws takes the runtime's log).
 
 // T2A.afterHudConfig sends this when the HUD is ready; the answer goes to Hud.uixlT2Ping (!add)
 @addMethod(CR4ScriptedHud)

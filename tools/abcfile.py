@@ -1,4 +1,4 @@
-"""Full ABC (AVM2 bytecode file) reader and writer in Python (from the phase 2 prototype), for the tools.
+"""Full ABC (AVM2 bytecode file) reader and writer in Python, for the tools.
 
 Everything is kept, so serialize(parse(x)) == x for files with canonical u30 encodings; the test
 roundtrip.py checks that against every ABC block of the game. Unlike Smooth UI's splice writer this one

@@ -25,7 +25,7 @@ package uixl
  * UIXL.ini stats=1 (";s" in the chain): time per frame. Slow frames (40 ms or more) are logged with the hooks that
  * ran in them, every 10 s a summary (frames, average, longest, the busiest hooks).
 	 *
-	 * Inside a method (phase 16b): a call there goes through site(), which passes the object the call goes to after
+	 * Inside a method: a call there goes through site(), which passes the object the call goes to after
 	 * self; a read or write of a field goes through filter().
 	 */
 	public class Hooks
@@ -347,7 +347,7 @@ package uixl
 			c.target = target;
 			for (var i:int = 1; i < parts.length; i++)
 			{
-				if (parts[i] == "d")   // UIXL.ini debug=1: report every call (phase 17)
+				if (parts[i] == "d")   // UIXL.ini debug=1: report every call
 				{
 					c.debug = true;
 					continue;

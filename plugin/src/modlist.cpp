@@ -1,4 +1,4 @@
-// Mod folders, load order, mods.settings and the build stamp. Taken from ItemXL's build.cpp (commit 8937cf9).
+// Mod folders, load order, mods.settings and the build stamp. Taken from ItemXL's build.cpp.
 //
 // Load order: as the game reads Mods\ and mods.settings (see mod_order and parse_mods_settings).
 #include <windows.h>
@@ -62,8 +62,8 @@ std::vector<Found> scan_files(const std::string& dir, const char* ext, bool recu
     return out;
 }
 
-// mods.settings as the game reads it: the load order is taken over from Smooth UI Remastered's merger
-// (https://github.com/exscape/SmoothUIRemastered, MIT), whose author found the rules in game, with the author's permission:
+// mods.settings as the game reads it. The rules come from Smooth UI Remastered's merger
+// (https://github.com/exscape/SmoothUIRemastered, MIT), used with its author's permission:
 // - a line starting with [ starts a section, named by the text up to ]; a line key=value sets a key in the section
 //   above it. Only Enabled and Priority, spelled so, count. A section that appears twice keeps its first values.
 // - Enabled: "true..." enables, "fals..." disables (any case), else a number disables it if it is 0; no key or no

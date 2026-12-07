@@ -1,11 +1,11 @@
-// Textures of a UI file (plan phase 15): the CSwfTexture chunks of a .redswf, and the images a mod brings to replace
+// Textures of a UI file: the CSwfTexture chunks of a .redswf, and the images a mod brings to replace
 // them (DDS or PNG), encoded as the game's texture is (DXT1 or DXT5, one mip, as every UI texture of the game).
 //
-// CSwfTexture (seen in the game's files, 18.11.2026): properties width, height (Uint32), compression
+// CSwfTexture, as the game's files have it: properties width, height (Uint32), compression
 // (ETextureCompression: TCM_DXTAlpha, TCM_DXTNoAlpha), textureGroup (CName), linkageName (String: the .dds name the
 // SWF refers to), then the body: u32 0, u32 1, u32 width, u32 height, u32 pitch, u32 data size, the DXT data, and
 // a 4-byte tail. The DXT data is not in DDS order: in each 8-byte half of a block (the alpha half of DXT5, the
-// color half) the two 32-bit words are swapped (indices first, then the end points; seen 25.11.2026).
+// color half) the two 32-bit words are swapped (indices first, then the end points).
 // The SWF refers to it with DefineExternalImage2 (1009): u16 image id, u16 character id, u16 format (14),
 // u16 width, u16 height, u8-length export name, u8-length file name (= the chunk's linkageName). An atlas has
 // DefineSubImage tags (1008: u16 character, u16 image id, u16 x1, y1, x2, y2) that cut pieces out of it.
@@ -240,7 +240,7 @@ bool image_as_dxt(const Bytes& file, bool want_dxt5, uint32_t& w, uint32_t& h, B
     return true;
 }
 
-// ------------------------------------------------------------------------------- in a .redswf ----
+// ----- in a .redswf -----
 
 // DDS order <-> the game's order (the same swap both ways)
 void dxt_swap_order(Bytes& data) {

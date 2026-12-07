@@ -7,7 +7,7 @@ package mods.uixlt4
 	import flash.utils.getDefinitionByName;
 
 	/**
-	 * Game test T4 (phases 16, 17): hooks on a getter, a setter, a static method and two constructors of game classes
+	 * Game test T4: hooks on a getter, a setter, a static method and two constructors of game classes
 	 * (after/before only, so the game's values stay as they are), and a hook that fails on purpose (its message goes
 	 * through uixl.ws to the TW3SE log and as a notification).
 	 */
@@ -142,7 +142,7 @@ package mods.uixlt4
 		{
 			lines[key] = text;
 			if (field == null) return;
-			var out:Array = ["UIXL GAME TEST T4 (phases 16, 17, 19b)"];
+			var out:Array = ["UIXL GAME TEST T4"];
 			for (var k:int = 1; k <= 12; k++)
 				if (lines[String(k)] != null) out.push(k + "  " + lines[String(k)]);
 			field.text = out.join("\n");

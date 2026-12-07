@@ -3,9 +3,9 @@ package uixl
 	import flash.utils.getDefinitionByName;
 
 	/**
-	 * UIXL's messages. trace output reaches no log in the game (plan S8), so each message also goes to WitcherScript
+	 * UIXL's messages. trace output reaches no log in the game, so each message also goes to WitcherScript
 	 * as the GameEvent "OnUixlLog" (text), dispatched by the object the hook ran on; UIXL's WitcherScript part writes
-	 * it to the log (phase 17). The last LIMIT messages stay in Log.lines.
+	 * it to the log. The last LIMIT messages stay in Log.lines.
 	 */
 	public class Log
 	{

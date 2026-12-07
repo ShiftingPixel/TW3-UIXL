@@ -1,6 +1,6 @@
-"""Hooks into a UI file (plan phase 8): uixl-cli patch on the game's hud.redswf with the game test's two mods.
+"""Hooks into a UI file: uixl-cli patch on the game's hud.redswf with the game test's two mods.
 
-Checks the written file: it reads back, the trampolines are as plan 3.3 describes (old name with the old attributes
+Checks the written file: it reads back, the trampolines are as hooks.cpp describes (old name with the old attributes
 and signature, the original renamed into a private namespace without override, the chain in load order), the blocks
 come in the order game, runtime, mods; the error cases; FFDec decompiles the result (when FFDec is there).
 """
@@ -139,16 +139,16 @@ def run() -> list[str]:
     if "defined by modUIXLTestA too" not in r.stdout:
         p.append(f"the same class from two mods: expected an error, got {r.stdout.strip()}")
 
-    # !add and uixl.Access (phase 12): a new public method with ...rest; accessors on the hooked class and its bases
+    # !add and uixl.Access: a new public method with ...rest; accessors on the hooked class and its bases
     added = os.path.join(work, "added.redswf")
     r = patch(base, added, [(H + "Hud.uixlTestPing", "add", G.A, "mods.uixltesta.TestA.afterHudConfig"),
                             (H + "modules.HudModuleBase.", "access", G.A, ""),
-                            # phase 16 on game classes: a getter, constructors (code inserted before each return)
+                            # other members of game classes: a getter, constructors (code inserted before each return)
                             (H + "Hud.get hudName", "wrap", G.A, "mods.uixltesta.TestA.afterHudConfig"),
                             (H + "Hud.constructor", "after", G.A, "mods.uixltesta.TestA.afterHudConfig"),
                             (H + "HudModuleManager.constructor", "after", G.A, "mods.uixltesta.TestA.afterHudConfig"),
                             (H + "modules.HudModuleBase.constructor", "after", G.A, "mods.uixltesta.TestA.afterHudConfig"),
-                            # phase 16b: !override of inherited methods (protected from CoreComponent, public from
+                            # !override of inherited methods (protected from CoreComponent, public from
                             # CoreHud), places inside Hud.configUI: a call, a constant, a read, a write
                             (H + "Hud.override onCoreInit", "after", G.A, "mods.uixltesta.TestA.afterHudConfig"),
                             (H + "Hud.override toString", "wrap", G.A, "mods.uixltesta.TestA.afterHudConfig"),
@@ -197,7 +197,7 @@ def run() -> list[str]:
             if bad:
                 p.append("FFDec on !add/access: " + "; ".join(bad[:3]))
 
-    # code before every return of every method of the game: branch targets and exception ranges still hold (phase 16)
+    # code before every return of every method of the game: branch targets and exception ranges still hold
     r = subprocess.run([paths.CLI, "insert-check", "--mods", "none"], capture_output=True, text=True)
     if r.returncode or " 0 bad" not in r.stdout:
         p.append("insert-check: " + r.stdout[-1500:])

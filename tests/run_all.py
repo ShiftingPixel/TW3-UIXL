@@ -22,6 +22,7 @@ Steps:
  12. graphics  a mod's shapes, bitmap, text, sprite and SymbolClass in a file, played in Ruffle (test_graphics.py)
  13. textures  list, export, replace with DDS or PNG, errors, two mods, build (test_textures.py)
  14. fuzz      damaged .redswf, SWF, ABC, YAML, bundles: no crash, no hang, a message (test_fuzz.py)
+ 15. game      what UIXL relies on in the game against tests/game_baseline.txt (test_game.py)
 
 Steps 4 to 11 run side by side in groups (each writes its own work folder); the results print in this order.
 """
@@ -44,6 +45,7 @@ import test_browse  # noqa: E402
 import test_build  # noqa: E402
 import test_cases  # noqa: E402
 import test_fuzz  # noqa: E402
+import test_game  # noqa: E402
 import test_graphics  # noqa: E402
 import test_hooks  # noqa: E402
 import test_redswf  # noqa: E402
@@ -151,6 +153,10 @@ def g_examples():
     return [("examples", test_examples.run("--full" in sys.argv), "the example mods built and checked against the game")]
 
 
+def g_game():
+    return [("game", *test_game.run())]
+
+
 def g_author():
     return [("author", *test_author.run())]
 
@@ -177,7 +183,7 @@ def main() -> int:
     if paths.GAME and paths.FFDEC:
         groups.append(g_examples)
     if full:
-        groups = [g_roundtrip, g_browse] + groups + ([g_author, g_textures, g_fuzz] if paths.GAME else [])
+        groups = [g_roundtrip, g_browse] + groups + ([g_author, g_textures, g_fuzz, g_game] if paths.GAME else [])
     t0 = time.time()
     with ThreadPoolExecutor(max_workers=len(groups)) as pool:
         done = list(pool.map(timed, groups))

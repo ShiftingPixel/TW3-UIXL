@@ -49,7 +49,7 @@ def main() -> int:
         args += ["--hook", f"{target}={kind}:{mod}:{fn}"]
     r = subprocess.run(args, capture_output=True, text=True)
     print(r.stdout.strip())
-    # the missing function is no error for uixl-cli (it cannot see into the mod's code yet: phase 11)
+    # the missing function is no error for uixl-cli (this test has no compiled code to check against)
     if r.returncode not in (0, 1) or not os.path.isfile(os.path.join(work, "hud.redswf")):
         print(r.stderr)
         return 1

@@ -51,7 +51,7 @@ package mods.uixltesta
 		public static function show():void
 		{
 			if (field == null) return;
-			var out:Array = ["UIXL GAME TEST (phase 8)"];
+			var out:Array = ["UIXL GAME TEST"];
 			keys.sort();
 			for (var i:int = 0; i < keys.length; i++) out.push(keys[i] + "  " + texts[keys[i]]);
 			out.push("");

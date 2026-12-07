@@ -1,7 +1,7 @@
 // zlib compression (RFC 1950/1951) for writing compressed SWF (CFX/CWS). Inflating is in bundle.cpp.
 //
 // LZ77 with hash chains over a 32 KB window, coded with the fixed Huffman codes (block type 1). Simpler and a
-// little larger than zlib's dynamic codes; the game reads any valid stream (and uncompressed GFX, plan S10).
+// little larger than zlib's dynamic codes; the game reads any valid stream (and uncompressed GFX).
 #include "uixl.hpp"
 
 #include <cstring>

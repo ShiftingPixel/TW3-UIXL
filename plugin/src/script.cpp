@@ -1,4 +1,4 @@
-// The WitcherScript part of UIXL (plan phase 17), written by every build into <out_mod>\content\scripts\local\uixl.ws
+// The WitcherScript part of UIXL, written by every build into <out_mod>\content\scripts\local\uixl.ws
 // and compiled by the game at start like any script mod (annotations only, as ItemXL's itemxl.ws).
 //
 //   - The runtime's messages arrive as the GameEvent OnUixlLog on the script object of the UI that sent them: the
@@ -51,7 +51,7 @@ std::string uixl_script(const std::string& build_id, int errors, int conflicts,
     s += "function UIXL_BuildProblems() : string { return " + ws_string(en) + "; }\n";
     s += R"WS(
 // a message of the runtime (uixl.Log): to the TW3SE log. The first of a session also as a notification; one that
-// comes while a save loads (the HUD is made then) waits until it is loaded, or the loading screen hides it (game test T4)
+// comes while a save loads (the HUD is made then) waits until it is loaded, or the loading screen hides it
 function UIXL_Message(text : string)
 {
 	UIXL_Log(text);
@@ -108,7 +108,7 @@ var uixlLoaded : bool;
 @addField(CR4Game)
 var uixlPendingMessage : string;
 
-// theGame is const outside its own methods: its fields are set here (found in game: "Left hand side is const")
+// theGame is const outside its own methods: its fields are set here (the compiler says "Left hand side is const")
 @addMethod(CR4Game)
 function UixlSetPending(text : string)
 {
@@ -172,7 +172,7 @@ timer function UixlPendingMessage(dt : float, id : int)
 	}
 }
 
-// ---- text entry (uixl.Input.capture) ----
+// ----- text entry (uixl.Input.capture) -----
 // The frame of a menu (panel_common) gets every key through an InputDelegate of its own and passes the actions of its
 // input hints here: Space typed into a name would equip the selected item (game test). While a capture runs they do
 // nothing. The count is dropped when the menu that captured, or the frame, closes.

@@ -1,5 +1,6 @@
-// AVM2 instructions: decoding (operands by kind, AVM2 overview chapter 5) and a hash of a class that does not
-// depend on where in its file's constant pools things are (plan phase 6, `where`). Phase 16 builds on the decoder.
+// AVM2 instructions: decoding (operands by kind, AVM2 overview chapter 5), rewriting method bodies for the hooks, and
+// a hash of a class that does not depend on where in its file's constant pools things are, so copies of a class in
+// different files compare (`where`).
 #include "uixl.hpp"
 
 #include <cstring>
@@ -157,7 +158,7 @@ bool abc_decode(const Bytes& code, std::vector<AbcInstr>& out, std::string& erro
     return true;
 }
 
-// ------------------------------------------------------------------------------------ class hash ----
+// ----- class hash -----
 
 namespace {
 
@@ -318,9 +319,9 @@ std::string abc_class_text(const Abc& a, int cls) {
     return s;
 }
 
-// ------------------------------------------------------------------------------ inserting code ----
+// ----- inserting code -----
 
-// snippet before each instruction with opcode `at` (phase 16: a constructor's returnvoid). Instructions keep their
+// snippet before each instruction with opcode `at` (a constructor's returnvoid). Instructions keep their
 // size, so only branch offsets (s24, relative to the next instruction; lookupswitch: to its own start) and the
 // exception table move. A branch to such an instruction lands at the snippet, so the snippet runs on every path.
 bool abc_insert_before(AbcBody& body, uint8_t at, const Bytes& snippet, std::string& error) {
@@ -336,7 +337,7 @@ bool abc_insert_before(AbcBody& body, uint8_t at, const Bytes& snippet, std::str
     return abc_rewrite(body, edits, error);
 }
 
-// instructions (by number) replaced by other code (phase 16b: a call, a constant, a field access in a method). A
+// instructions (by number) replaced by other code (a call, a constant or a field access inside a method). A
 // branch to a replaced instruction lands at the start of its replacement; branches themselves are never replaced.
 bool abc_rewrite(AbcBody& body, const std::map<size_t, Bytes>& edits, std::string& error) {
     std::vector<AbcInstr> ins;

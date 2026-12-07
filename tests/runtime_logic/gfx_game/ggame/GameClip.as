@@ -2,7 +2,7 @@ package ggame
 {
 	import flash.display.MovieClip;
 
-	/** A game symbol with a frame script (phase 16): frame2 is a plain method that the timeline calls. */
+	/** A game symbol with a frame script: frame2 is a plain method that the timeline calls. */
 	public class GameClip extends MovieClip
 	{
 		public var seen:String = "";

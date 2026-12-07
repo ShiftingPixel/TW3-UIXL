@@ -18,7 +18,7 @@ package rmod
 			return original(x) + 100;
 		}
 
-		// phase 16: getter, setter, static method, constructor
+		// getter, setter, static method, constructor
 		public static function wrapLevel(self:Object, original:Function):int
 		{
 			return original() + 10;
@@ -39,7 +39,7 @@ package rmod
 			self.path += "+after(" + mode + "," + label + ")";
 		}
 
-		// phase 16b: !override, places inside a method
+		// !override, places inside a method
 		public static function wrapGreet(self:Object, original:Function, x:int, tail:String = "."):String
 		{
 			return original(x, tail) + "!";

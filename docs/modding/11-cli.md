@@ -128,6 +128,10 @@ writes `uixl\mymod.yaml` and `src\mods\mymod\Mymod.as` (named after the mod fold
 function is added to the `.as` file; for an existing YAML file it prints the line to add. Kinds: `before`, `after`,
 `wrap`, `replace`, `add`.
 
+For a [place inside a method](04-hooks.md), give the whole key in quotes: `"configUI call dispatchEvent"` with
+`before`, `after`, `wrap` or `replace`, `"configUI read SPEED"` or `"configUI write SPEED"` with `filter`, and
+`"configUI const 30"` with `set`. `set` writes only the YAML line, with the old value to replace.
+
 ### `compile <source folder> <out.swf> [--ffdec <ffdec-cli.exe>]`
 
 Compiles the mod's AS3 into its `.swf` with FFDec. UIXL's runtime classes (`uixl.*`) are known to it. FFDec is found

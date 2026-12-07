@@ -44,4 +44,4 @@
 - Output in examples (report lines, CLI output) is copied from a real run, not written by hand.
 - What only the game shows is marked as tested in the game; what is derived from code is not presented as tested.
 
-Next: back to the [documentation index](../README.md).
+Next: [After a game update](07-game-updates.md).

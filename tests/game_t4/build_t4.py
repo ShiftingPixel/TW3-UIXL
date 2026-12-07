@@ -1,11 +1,13 @@
-r"""Builds game test T4 (phases 16, 17) as MO2 mods into <WORK>\game_t4 or the folder given:
+r"""Builds game test T4 (member kinds, WitcherScript part) as mods into <WORK>\game_t4 or the folder given:
 
     modUIXLT4\mods\modUIXLT4\uixl\t4.yaml + t4.swf   hooks on a getter, a setter, a static method and two
                                                      constructors of game classes, and one that fails on purpose;
-                                                     !override and places inside a method (phase 19b)
+                                                     !override and places inside a method
     modUIXLT4Bad\mods\modUIXLT4Bad\uixl\bad.yaml     a YAML error: the build reports it, uixl.ws shows a hint
 
 Needs UIXL.dll (mod UIXL) and FFDec.
+
+The layout is Mod Organizer 2's (one folder per mod); without MO2, copy each mods\<mod> into <game>\Mods.
 
     python tests/game_t4/build_t4.py [<out folder>]
 """

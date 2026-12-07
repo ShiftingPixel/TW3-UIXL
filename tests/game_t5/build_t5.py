@@ -1,9 +1,9 @@
-r"""The example mods and the Gwent test mods as MO2 mods, into the MO2 instance given (only while the game is not
+r"""The example mods and the Gwent test mods into a Mod Organizer 2 instance (only while the game is not
 running). FFDec runs only for sources that changed.
 
-    py tests\game_t5\build_t5.py "<MO2-W3A>"
+    py tests\game_t5\build_t5.py "<MO2 instance>"
 
-MO2 mods written: "UIXL Example <Name>" (each mods\<mod>\ with uixl\ and, for Script, content\scripts\local\),
+Mods written: "UIXL Example <Name>" (each mods\<mod>\ with uixl\ and, for Script, content\scripts\local\),
 "UIXL T5 Gwint", "UIXL T5 Gwint Script".
 """
 import os

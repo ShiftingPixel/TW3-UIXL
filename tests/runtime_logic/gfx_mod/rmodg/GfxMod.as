@@ -34,7 +34,7 @@ package rmodg
 			check("frame 2: text field", text != null ? text.text : "none", "hi");
 			(self as DisplayObjectContainer).addChild(icon);
 			check("on the game's display list", icon.parent == self, true);
-			// phase 16: a hook on a frame script of a game symbol
+			// a hook on a frame script of a game symbol
 			try
 			{
 				var clip:Object = new (getDefinitionByName("ggame.GameClip") as Class)();

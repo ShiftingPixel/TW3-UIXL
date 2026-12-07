@@ -13,7 +13,7 @@ package rgame
 			super();
 		}
 
-		// phase 16b: inherited by Target, which does not define them (!override)
+		// inherited by Target, which does not define them (!override)
 		public function greet(x:int, tail:String = "."):String
 		{
 			return "base" + x + tail;

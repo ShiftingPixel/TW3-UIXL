@@ -13,7 +13,7 @@
 //   /uixl live on|off   watch the mods' uixl folders while the game runs (on by default, for this session)
 //
 // Native for WitcherScript (uixl.ws, script.cpp): UIXL_Log(text) writes a message of the runtime to the TW3SE log.
-// Settings: UIXL.ini next to UIXL.dll; [UIXL] debug=1 makes the runtime report every hook call (phase 17); stats=1 logs
+// Settings: UIXL.ini next to UIXL.dll; [UIXL] debug=1 makes the runtime report every hook call; stats=1 logs
 // slow frames with the hooks in them and a summary every 10 s; live=0 turns the watching off from the start.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -62,7 +62,7 @@ static std::string game_folder() {
     return utf8(p);
 }
 
-// the folder of UIXL.dll (under MO2: the mod's folder through its virtual file system)
+// the folder of UIXL.dll (with MO2 the real folder, not the one MO2 shows the game)
 static std::string dll_folder() {
     HMODULE self = nullptr;
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
@@ -87,7 +87,7 @@ static void log_line(const std::string& m) {
 }
 
 // UIXL.ini: [UIXL] debug=1, stats=1 (anything else, or no file: off), live=0 (anything else, or no file: on). Read as a
-// plain file: GetPrivateProfileInt did not see the file under MO2's virtual file system (game test T5), plain reads do
+// plain file: GetPrivateProfileInt does not see it through MO2's virtual file system, plain reads do
 // (UIXL reads the mods the same way). Returns the key's value, or def without the file or the key.
 static std::string ini_value(const char* key, const char* def) {
     uixl::Bytes b;
@@ -149,7 +149,7 @@ static std::string report_problems() {
     return out + "runtime messages this session: " + std::to_string(g_messages) + " (TW3SE log)";
 }
 
-// ---- changes while the game runs (as ItemXL does it) --------------------------------------------------------------
+// ----- changes while the game runs (as ItemXL does it) -----
 // A thread of the lowest priority looks once a second at the size and date of exactly the files in the mods' uixl
 // folders that the start's build read (no folder listing while the game runs; a new file or mod is seen at the next
 // start or with /uixl reload). When one changed and stays the same for a second, it runs the build's checks in memory

@@ -1,11 +1,11 @@
 """The runtime's logic outside the game (external Flash runtime): uixl.Hooks, State, Log in Ruffle;
-and a SWF patched by uixl-cli (accessors for uixl.Access, !add, a wrap: plan phase 12) played there too.
+and a SWF patched by uixl-cli (accessors for uixl.Access, !add, a wrap) played there too.
 
 tests/runtime_logic/src is compiled like a mod (against runtime/src, which is left out of its ABC), put into a SWF
 after runtime/uixl.abc (the order UIXL uses in a UI file) and played in Ruffle. Main traces one line per case
 ("UIXLTEST ok|FAIL <case> | <details>"), then "UIXLTEST END" and quits.
 
-Scaleform is not Flash (plan S9): what passes here still needs the game for anything that touches the game.
+Scaleform is not Flash: what passes here still needs the game for anything that touches the game.
 Skipped (with a note) when Ruffle or FFDec is missing.
 """
 import os
@@ -19,15 +19,15 @@ from tools import as3build, paths  # noqa: E402
 
 MAIN = "rtest.Main"
 TIMEOUT = 30
-ACCESS_HOOKS = [   # what uixl-cli patch puts into the access test (plan phase 12)
+ACCESS_HOOKS = [   # what uixl-cli patch puts into the access test
     "rgame.Target.ping=add:modR:rmod.AddMod.ping",
     "rgame.Target.boom=add:modR:rmod.AddMod.boom",
     "rgame.Target.work=wrap:modR:rmod.AddMod.wrapWork",
-    "rgame.Kinds.get level=wrap:modR:rmod.AddMod.wrapLevel",          # phase 16
+    "rgame.Kinds.get level=wrap:modR:rmod.AddMod.wrapLevel",          # a getter
     "rgame.Kinds.set level=before:modR:rmod.AddMod.beforeSetLevel",
     "rgame.Kinds.static twice=wrap:modR:rmod.AddMod.wrapTwice",
     "rgame.Kinds.constructor=after:modR:rmod.AddMod.afterKinds",
-    "rgame.Kinds.set level write _level=filter:modR:rmod.AddMod.filterLevel",   # phase 16b
+    "rgame.Kinds.set level write _level=filter:modR:rmod.AddMod.filterLevel",   # a place inside a method
     "rgame.Kinds.sum call helper#2=wrap:modR:rmod.AddMod.wrapHelper",
     "rgame.Kinds.sum call note=before:modR:rmod.AddMod.beforeNote",
     "rgame.Kinds.sum read bonus=filter:modR:rmod.AddMod.filterBonus",

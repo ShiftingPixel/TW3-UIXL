@@ -1,4 +1,4 @@
-r"""Builds game test T3 (phases 14, 15) as an MO2 mod into <WORK>\game_t3 or the folder given:
+r"""Builds game test T3 (graphics and textures) as a mod into <WORK>\game_t3 or the folder given:
 
     modUIXLT3\mods\modUIXLT3\uixl\t3.yaml             a hook on Hud.configUI and the HUD atlas replaced
                                t3.swf              code (T3, T3Icon, T3Blink) and symbols: a bitmap-filled bar, a
@@ -8,6 +8,8 @@ r"""Builds game test T3 (phases 14, 15) as an MO2 mod into <WORK>\game_t3 or the
                                                    colors inverted (DXT5 end points)
 
 Needs UIXL.dll from game test T2 (mod UIXL), FFDec and the game (the atlas is exported from it).
+
+The layout is Mod Organizer 2's (one folder per mod); without MO2, copy each mods\<mod> into <game>\Mods.
 
     python tests/game_t3/build_t3.py [<out folder>]
 """

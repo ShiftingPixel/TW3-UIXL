@@ -63,6 +63,7 @@ jobs:
     needs: check
     if: needs.check.outputs.release == 'true'
     runs-on: windows-latest
+    timeout-minutes: 30   # a cold Zig build takes minutes; a hang stops here
     permissions:
       contents: write       # the tag and the release
       id-token: write       # the build attestation

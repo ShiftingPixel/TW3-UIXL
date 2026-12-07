@@ -1,4 +1,4 @@
-r"""Builds game test T2 as MO2 mods into <WORK>\game_t2 or the folder given:
+r"""Builds game test T2 as mods into <WORK>\game_t2 or the folder given:
 
     UIXL\bin\x64_dx12\tw3se\plugins\UIXL.dll              the plugin, as the release will be
     modUIXLT2A\mods\modUIXLT2A\uixl\t2a.yaml + t2a.swf     mod A: hooks, !add, uixl.Access
@@ -6,6 +6,9 @@ r"""Builds game test T2 as MO2 mods into <WORK>\game_t2 or the folder given:
     modUIXLT2B\mods\modUIXLT2B\uixl\t2b.yaml + t2b.swf     mod B: $requires mod A
 
 No file is prepared: UIXL.dll builds mod00000_UIXL at game start. Needs FFDec (tools/paths.py).
+
+The layout is Mod Organizer 2's (one folder per mod); without MO2, copy each mods\<mod> into <game>\Mods and
+bin\ into the game folder.
 
     python tests/game_t2/build_t2.py [<out folder>]
 """

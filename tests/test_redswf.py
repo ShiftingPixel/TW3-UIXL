@@ -1,4 +1,4 @@
-"""The .redswf container (plan phase 3).
+"""The .redswf container.
 
 roundtrip  uixl-cli roundtrip-redswf over every .redswf of the game: the container, the SWF, its tags
 pack       unpack, then pack into the same file: Python's zlib must read the compressed SWF uixl-cli writes, and give

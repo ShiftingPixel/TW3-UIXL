@@ -18,7 +18,7 @@
 //
 // The SWF itself: 3 bytes signature (CFX/CWS zlib, GFX/FWS plain), u8 version, u32 length uncompressed (counting
 // these 8 bytes), then the body (frame rectangle, rate, count, tags). The game's files have padding after the
-// End tag, past the stated length; it is dropped, as Smooth UI does (plan 2.2).
+// End tag, past the stated length; it is dropped, as Smooth UI does.
 #include "uixl.hpp"
 
 #include <cstring>
@@ -177,7 +177,7 @@ Bytes RedSwf::with_swf(const Bytes& swf, const std::map<int, Bytes>& replaced) c
     return out;
 }
 
-// ------------------------------------------------------------------------------------------ SWF ----
+// ----- SWF -----
 
 bool swf_unpack(const Bytes& swf, SwfFile& out, std::string& error) {
     if (swf.size() < 8) return fail(error, "too short for a SWF");
@@ -189,7 +189,7 @@ bool swf_unpack(const Bytes& swf, SwfFile& out, std::string& error) {
     if (declared > MAX_FILE_SIZE) return fail(error, "the SWF states " + std::to_string(declared) + " bytes, more than UIXL reads");
     out.body.clear();
     if (out.sig == "CFX" || out.sig == "CWS") {
-        // the stream may hold padding after the stated length (plan 2.2): limit the output, and keep what is needed
+        // the stream may hold padding after the stated length: limit the output, and keep what is needed
         if (!zlib_inflate(swf.data() + 8, swf.size() - 8, out.body, (size_t)declared + (1 << 20)) &&
             out.body.size() < declared - 8)
             return fail(error, "the SWF's zlib stream is corrupt");

@@ -1,4 +1,4 @@
-"""Tools for mod authors (plan phase 13): uixl-cli compile, new, check, schema.
+"""Tools for mod authors: uixl-cli compile, new, check, schema.
 
 compile: the same ABC as tools/as3build.py for the game test's mod A (FFDec with the runtime as extern), a compile
 error and the package uixl are errors. new + compile + check: a skeleton for wrap, after and add compiles and passes
@@ -123,6 +123,26 @@ def run() -> tuple[list[str], str]:
     r = cli("check", mod)
     if r.returncode != 1 or "did you mean configUI" not in r.stdout:
         p.append(f"check with a typo: expected an error, got {r.stdout[-800:]}")
+
+    # new on places inside a method: filter and set; kinds that do not fit the place are refused
+    inner = os.path.join(mods, "modInner")
+    for args, want in ((("showAnimation read SHOW_ANIM_OFFSET", "--kind", "filter"), "filterSHOW_ANIM_OFFSET(self:Object, target:Object, value:*):*"),
+                       (("showAnimation const 30", "--kind", "set"), "showAnimation const 30: !set 30"),
+                       (("showAnimation", "--kind", "filter"), "filter is for a place inside a method"),
+                       (("showAnimation read X", "--kind", "after"), "'read' takes filter")):
+        r = cli("new", "panel_inventory", "red.core.CoreMenu", *args, "--out", inner)
+        files = [os.path.join(inner, "src", "mods", "inner", "Inner.as"), os.path.join(inner, "uixl", "inner.yaml")]
+        found = r.stdout + "".join(open(f, encoding="utf-8").read() for f in files if os.path.isfile(f))
+        if want not in found:
+            p.append(f"new {args[0]!r} --kind {args[2]}: expected {want!r}; {r.stdout}{r.stderr}")
+    # compile: a package that does not match the path (only in case) is named, not only "compile errors"
+    wrong = os.path.join(work, "wrongcase")
+    os.makedirs(os.path.join(wrong, "mods", "wrongcase"), exist_ok=True)
+    with open(os.path.join(wrong, "mods", "wrongcase", "Wrong.as"), "w", encoding="utf-8") as f:
+        f.write("package mods.wrongCase\n{\n\tpublic class Wrong\n\t{\n\t}\n}\n")
+    r = cli("compile", wrong, os.path.join(work, "wrong.swf"), *ff)
+    if r.returncode == 0 or "declares mods.wrongCase.Wrong" not in r.stdout:
+        p.append(f"compile with a package in the wrong case: {r.stdout}{r.stderr}")
 
     # unpack by name: the UI file as the game reads it, for FFDec (docs/modding/01-getting-started.md)
     r = cli("unpack", "hud", os.path.join(work, "hud.swf"))

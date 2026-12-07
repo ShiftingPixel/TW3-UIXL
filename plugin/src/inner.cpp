@@ -1,4 +1,4 @@
-// Hooks inside a method and !override (plan phase 16b).
+// Hooks inside a method and !override.
 //
 // Keys inside a method: "<member> call <name>[#n]", "<member> const <value>[#n]", "<member> read <name>[#n]",
 // "<member> write <name>[#n]"; <member> as everywhere ("name", "get name", "set name", "static name",
@@ -90,7 +90,7 @@ std::string pushed(const Abc& a, const AbcInstr& x) {
 
 }  // namespace
 
-// ------------------------------------------------------------------------------------------ keys ----
+// ----- keys -----
 
 bool member_key_ok(const std::string& key) {
     if (key.empty()) return false;
@@ -136,7 +136,7 @@ bool parse_inner_key(const std::string& key, InnerKey& out) {
     return true;
 }
 
-// ------------------------------------------------------------------------------------- places ----
+// ----- places -----
 
 int member_method(Abc& a, int k, const std::string& member, std::string& error) {
     if (member == "constructor") return (int)a.instances[k].iinit;
@@ -185,7 +185,7 @@ bool inner_places(const Abc& a, const AbcBody& body, const InnerKey& key, std::v
     return true;
 }
 
-// ------------------------------------------------------------------------------------ rewrite ----
+// ----- rewrite -----
 
 bool add_inner_hooks(Abc& a, const std::string& cls, const std::string& member,
                      const std::vector<std::pair<InnerKey, std::string>>& keys, std::string& error) {
@@ -304,7 +304,7 @@ bool add_inner_hooks(Abc& a, const std::string& cls, const std::string& member,
     return true;
 }
 
-// ----------------------------------------------------------------------------------- override ----
+// ----- override -----
 
 namespace {
 

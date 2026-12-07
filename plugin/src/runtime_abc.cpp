@@ -4,7 +4,7 @@
 namespace uixl {
 
 const char* const RUNTIME_VERSION = "1";
-const char* const RUNTIME_SOURCES_SHA256 = "beea20c3c0a7a2147ab054ba5c56c8c00a253d78375c1b06aa5545dbac4cf8a5";
+const char* const RUNTIME_SOURCES_SHA256 = "bb85746ce888ab09d600574c1d6ba234edd9aefef7c735ae3a42c16c6b3c9c7c";
 static const uint8_t RUNTIME[34147] = {
     16, 0, 46, 0, 26, 232, 7, 200, 1, 255, 255, 255, 255, 15, 0, 40, 136, 39, 1, 6, 4, 139, 150, 44,
     151, 178, 104, 193, 142, 169, 2, 246, 138, 178, 4, 146, 221, 230, 5, 220, 208, 185, 3, 163, 135, 191, 6, 3,
@@ -1445,7 +1445,7 @@ std::vector<std::pair<std::string, std::string>> runtime_sources() {
          "\011/**\012"
          "\011 * Members of the game's objects that AS3 does not let a mod reach (private, protected, internal):\012"
          "\011 *   Access.get(self, \"entriesDic\"), Access.set(self, \"_visible\", true), Access.call(self, \"updateLayout\", 1, 2)\012"
-         "\011 * Public members need no Access (self.name works). No Proxy: Scaleform does not support it (plan S9).\012"
+         "\011 * Public members need no Access (self.name works). No Proxy: Scaleform does not support it.\012"
          "\011 *\012"
          "\011 * UIXL adds accessors uixl$get$<class> and uixl$set$<class> to every class a mod hooks, to their base classes in\012"
          "\011 * the same file, and to the classes under access: in the YAML. Access tries them from the object's own class up\012"
@@ -1507,7 +1507,7 @@ std::vector<std::pair<std::string, std::string>> runtime_sources() {
          "\011\011}\012"
          "\012"
          "\011\011// The member through the accessors, own class first. A member the accessor's namespaces do not reach throws\012"
-         "\011\011// in Flash but reads as undefined in Scaleform (game test T2): both mean \"try the base class\".\012"
+         "\011\011// in Flash but reads as undefined in Scaleform: both mean \"try the base class\".\012"
          "\011\011private static function find(self:Object, name:String):*\012"
          "\011\011{\012"
          "\011\011\011var list:Array = accessors(self);\012"
@@ -2114,7 +2114,7 @@ std::vector<std::pair<std::string, std::string>> runtime_sources() {
          " * UIXL.ini stats=1 (\";s\" in the chain): time per frame. Slow frames (40 ms or more) are logged with the hooks that\012"
          " * ran in them, every 10 s a summary (frames, average, longest, the busiest hooks).\012"
          "\011 *\012"
-         "\011 * Inside a method (phase 16b): a call there goes through site(), which passes the object the call goes to after\012"
+         "\011 * Inside a method: a call there goes through site(), which passes the object the call goes to after\012"
          "\011 * self; a read or write of a field goes through filter().\012"
          "\011 */\012"
          "\011public class Hooks\012"
@@ -2436,7 +2436,7 @@ std::vector<std::pair<std::string, std::string>> runtime_sources() {
          "\011\011\011c.target = target;\012"
          "\011\011\011for (var i:int = 1; i < parts.length; i++)\012"
          "\011\011\011{\012"
-         "\011\011\011\011if (parts[i] == \"d\")   // UIXL.ini debug=1: report every call (phase 17)\012"
+         "\011\011\011\011if (parts[i] == \"d\")   // UIXL.ini debug=1: report every call\012"
          "\011\011\011\011{\012"
          "\011\011\011\011\011c.debug = true;\012"
          "\011\011\011\011\011continue;\012"
@@ -2732,9 +2732,9 @@ std::vector<std::pair<std::string, std::string>> runtime_sources() {
          "\011import flash.utils.getDefinitionByName;\012"
          "\012"
          "\011/**\012"
-         "\011 * UIXL's messages. trace output reaches no log in the game (plan S8), so each message also goes to WitcherScript\012"
+         "\011 * UIXL's messages. trace output reaches no log in the game, so each message also goes to WitcherScript\012"
          "\011 * as the GameEvent \"OnUixlLog\" (text), dispatched by the object the hook ran on; UIXL's WitcherScript part writes\012"
-         "\011 * it to the log (phase 17). The last LIMIT messages stay in Log.lines.\012"
+         "\011 * it to the log. The last LIMIT messages stay in Log.lines.\012"
          "\011 */\012"
          "\011public class Log\012"
          "\011{\012"

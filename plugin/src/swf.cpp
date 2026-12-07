@@ -1,4 +1,4 @@
-// SWF tags (plan phase 4): the body of a SWF as a list of tags, DefineSprite as a nested list.
+// SWF tags: the body of a SWF as a list of tags, DefineSprite as a nested list.
 //
 // Body (after the 8-byte file header): RECT frame size (5 bits nbits, 4 values of nbits bits, padded to a byte),
 // u16 frame rate (8.8 fixed), u16 frame count, then tags. A tag header is u16 (code << 6 | length), with length
@@ -112,7 +112,7 @@ Bytes swf_write(const Swf& s) {
     return out;
 }
 
-// ------------------------------------------------------------------------------------- helpers ----
+// ----- helpers -----
 
 std::vector<std::pair<uint16_t, std::string>> swf_symbols(const SwfTag& t) {
     std::vector<std::pair<uint16_t, std::string>> out;

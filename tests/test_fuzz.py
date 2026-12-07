@@ -1,4 +1,4 @@
-"""Broken and wrong inputs (plan phase 19): uixl-cli on damaged .redswf, SWF, ABC, YAML and bundle files.
+"""Broken and wrong inputs: uixl-cli on damaged .redswf, SWF, ABC, YAML and bundle files.
 
 Each input is a valid file, cut short or with bytes changed (a fixed seed, so a failure repeats). Expected: no
 crash (an exit code 0, 1 or 2, not a Windows exception code), no hang (a time limit), and a message when it fails.

@@ -1,4 +1,4 @@
-// Graphics from a mod's .swf (plan phase 14): the mod's definitions (shapes, sprites, texts, buttons, bitmaps) go
+// Graphics from a mod's .swf: the mod's definitions (shapes, sprites, texts, buttons, bitmaps) go
 // into the UI file next to its code, with new character ids; every reference to an id is rewritten. SymbolClass
 // entries link the mod's classes to its symbols, so `new MyIcon()` works.
 //
@@ -247,7 +247,7 @@ bool mod_graphics(const Swf& s, std::vector<SwfTag>& out, std::string& error) {
                                : t.code == 6 || t.code == 8 ? "a JPEG without its own tables (DefineBits)"
                                : t.code == 46 || t.code == 84 ? "a morph shape"
                                : t.code == 57 || t.code == 71 ? "an import of another file's symbols"
-                               : t.code >= 1000 ? "a Scaleform tag (textures: phase 15)"
+                               : t.code >= 1000 ? "a Scaleform tag (textures are replaced with texture:)"
                                                 : nullptr;
             error = "the .swf has " + (what ? std::string(what) : "tag " + std::to_string(t.code)) +
                     ", which UIXL cannot take into a UI file";

@@ -1,7 +1,7 @@
-// The mods' UIXL files (plan 3.5, phase 9): Mods\<mod>\uixl\*.yaml and the compiled .swf each names in $code.
+// The mods' UIXL files: Mods\<mod>\uixl\*.yaml and the compiled .swf each names in $code.
 //
 // Order of the hooks: the chain the runtime runs starts with the mod that wins the load order (its wrap is the
-// outermost, its replace wins; plan 3.5). $after: [modX] puts a mod after modX in the load order, so it wins over
+// outermost, its replace wins). $after: [modX] puts a mod after modX in the load order, so it wins over
 // modX, as in ItemXL. $requires, $if and several documents per file work as in ItemXL; $if knows {mod: X}, {not: ...}
 // and {any: [...]}.
 #include <cctype>
@@ -114,7 +114,7 @@ bool inside(const std::string& full, const std::string& dir) {
 }
 
 struct Doc {
-    std::string mod, file;       // file: relative to the mod folder ("uixl\loadouts.yaml")
+    std::string mod, file;       // file: relative to the mod folder ("uixl\clock.yaml")
     int number = 0;              // document in the file, from 1
     Value body, requires_, incompatible, after, cond, code;
 };
@@ -366,7 +366,7 @@ ModSet load_mods(const std::string& mods_dir, const ModSettings& ms) {
                                      "optionally access with a list of classes, texture with a mapping of images)");
                 continue;
             }
-            if (textures) {   // texture: {<export or .dds name>: <image file, relative to the YAML>} (phase 15)
+            if (textures) {   // texture: {<export or .dds name>: <image file, relative to the YAML>}
                 for (auto& t : textures->map) {
                     std::string img = fs::u8path(base + "\\" + t.second.text()).lexically_normal().u8string();
                     if (!inside(img, mods_dir + "\\" + d.mod)) {
@@ -398,8 +398,8 @@ ModSet load_mods(const std::string& mods_dir, const ModSettings& ms) {
                 }
                 for (auto& mem : cls.second.map) {
                     std::string at = where + ": " + file.first + " " + cls.first + "." + mem.first;
-                    // the key: name, get name, set name, static name, constructor (phase 16), override name and
-                    // places inside a method: "<member> call|const|read|write <target>[#n]" (phase 16b)
+                    // the key: name, get name, set name, static name, constructor, override name and
+                    // places inside a method: "<member> call|const|read|write <target>[#n]"
                     std::string key = mem.first;
                     InnerKey ik;
                     bool is_inner = parse_inner_key(key, ik);

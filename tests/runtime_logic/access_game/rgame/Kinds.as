@@ -48,7 +48,7 @@ package rgame
 			return x * 2;
 		}
 
-		// phase 16b: places inside a method
+		// places inside a method
 		public var bonus:int = 5;
 
 		private function helper(x:int):int
