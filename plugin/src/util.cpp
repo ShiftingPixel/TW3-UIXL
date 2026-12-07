@@ -16,17 +16,6 @@ std::string lower(std::string s) {
     return s;
 }
 
-std::string texture_key(const std::string& s) {
-    std::string o;
-    int depth = 0;
-    for (char c : s) {
-        if (c == '{') depth++;
-        else if (c == '}' && depth) depth--;
-        else if (!depth) o += (char)std::tolower((unsigned char)c);
-    }
-    return o;
-}
-
 std::string trim(const std::string& s) {
     // Python str.strip(): ASCII whitespace and Unicode spaces (such as U+00A0 NBSP and U+2000..U+200A in the game's XMLs)
     auto ws_len = [&](size_t i) -> size_t {

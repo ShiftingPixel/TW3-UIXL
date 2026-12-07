@@ -20,6 +20,7 @@ handles, and every runtime class with a comment on how a mod uses it.
 | `build.cpp` | `build()`: stamp, mods, index, classes, checks (`suggest` for "did you mean"), hooks per file, report, output |
 | `mods.cpp` | `load_mods`: the mods' YAML documents, `$requires`, `$incompatible`, `$if`, `$after`, the hooks they name; `read_mod_swf` reads a mod's `.swf` (its code and its symbols) |
 | `modlist.cpp` | mod folders, load order from `mods.settings`, the build stamp |
+| `folders.cpp` | the game folder (`find_game`, `game_of_process`), `local_path` (`local_paths.json`), `module_folder`, `documents_folder`, `ini_value` |
 | `browse.cpp` | `UiIndex`: which copy of each UI file the game reads (the game's or a mod's bundle); `ui_read_abcs` |
 | `script.cpp` | the generated `uixl.ws`: the runtime's log messages, the menu's keys blocked while `Input.capture` runs, the notice after loading a save (with the mods `$incompatible` left out) |
 
@@ -83,6 +84,8 @@ handles, and every runtime class with a comment on how a mod uses it.
 | `tools/as3build.py` | compiles a folder of AS3 with FFDec (also used for the test mods) |
 | `tools/abcfile.py` | an ABC reader and writer in Python, for the tests |
 | `tools/paths.py` | finds the game and the tools ([Building and testing](01-building-and-testing.md#paths)) |
+| `tools/local_paths.py` | `local_paths.json` and finding the game (shared with ItemXL) |
+| `tests/gamecheck.py` | the parts of `test_game.py` shared with ItemXL |
 | `tests/` | the test suite |
 | `examples/` | the example mods and `build_examples.py` ([Examples](../modding/14-examples.md)) |
 

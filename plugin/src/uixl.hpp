@@ -6,7 +6,8 @@
 //   yaml.cpp      the YAML subset of ItemXL and UIXL files; the tags come from yaml_tag_known (shared)
 //   cr2w.cpp      the game's resource format (shared)
 //   pack.cpp      writing blob0.bundle and metadata.store (shared)
-//   modlist.cpp   mod folders, load order, mods.settings, the build stamp (from ItemXL's build.cpp)
+//   modlist.cpp   mod folders, load order, mods.settings, the build stamp (shared)
+//   folders.cpp   the game folder, local_paths.json, Documents, .ini files (shared)
 // The shared files are the same in ItemXL and UIXL, word for word except #include and namespace; a change to one is
 // made in both (docs/contributing/02-architecture.md, "Shared code").
 #pragma once
@@ -25,8 +26,6 @@ namespace uixl {
 // ----- util -----
 
 std::string lower(std::string s);
-// a texture name as a mod may write it: lower case, without the {...} the game's export adds (it changes with a patch)
-std::string texture_key(const std::string& s);
 std::string trim(const std::string& s);
 bool starts_with(const std::string& s, const std::string& p);
 bool ends_with(const std::string& s, const std::string& p);
@@ -158,6 +157,8 @@ struct SwfTexture {
 };
 std::vector<SwfTexture> swf_textures(const RedSwf& r);
 void dxt_swap_order(Bytes& data);
+// a texture name as a mod may write it: lower case, without the {...} the game's export adds (it changes with a patch)
+std::string texture_key(const std::string& s);
 Bytes texture_chunk(const RedSwf& r, const SwfTexture& t, uint32_t w, uint32_t h, const Bytes& data);
 bool read_png(const Bytes& d, uint32_t& w, uint32_t& h, Bytes& rgba, std::string& error);
 Bytes dxt_encode(const Bytes& rgba, uint32_t w, uint32_t h, bool dxt5);
@@ -413,9 +414,23 @@ bool locked_package(const std::string& pkg);   // uixl, red, scaleform, flash, .
 bool patch_ui_file(const Bytes& redswf, const std::vector<HookSpec>& hooks, const std::vector<ModCode>& mods,
                    Bytes& out, std::vector<std::string>& errors, std::vector<std::string>& notes);
 
+// ----- folders -----
+bool is_game(const std::string& dir);          // has content\content0
+std::string find_game();                       // a folder above this program, GOG, Steam; "" if none
+std::string game_of_process();                 // <game> of <game>\bin\x64_dx12\witcher3.exe
+// A path from local_paths.json: in the current folder, or next to this program or up to two folders above
+// it (plugin\out -> the repository root). A list: the first path that exists.
+std::string local_path(const std::string& name);
+std::string module_folder();                   // the folder of the .dll or .exe this code is in
+std::string documents_folder();
+// A key of an .ini file, read as a plain file (GetPrivateProfileString does not see it through MO2's
+// virtual file system, plain reads do); def without the file, the section or the key.
+std::string ini_value(const std::string& file, const std::string& section, const std::string& key,
+                      const std::string& def);
+
 // ----- modlist -----
 
-#define UIXL_OUTPUT_MOD "mod00000_UIXL"
+#define OUTPUT_MOD "mod00000_UIXL"
 
 struct Found { std::string path; uintmax_t size = 0; long long time = 0; };
 std::vector<std::string> list_dirs(const std::string& dir);
@@ -437,7 +452,7 @@ std::vector<Found> mod_bundles(const std::string& mod_dir);
 bool loads_before(const std::string& a, const std::string& b, const ModSettings& ms);
 // Whether the winner among mods that ship one file is unknown (a section without a valid Priority among them).
 bool order_undetermined(const std::vector<std::string>& shippers, const ModSettings& ms);
-// Mod folders in the order they apply: the winner last. UIXL's own output is left out.
+// Mod folders in the order they apply: the winner last. The own output is left out.
 std::vector<std::string> mod_order(const std::string& mods_dir, const ModSettings& ms);
 // size and time of the DLL or EXE this code runs in: a new build of UIXL changes the stamp
 std::string own_binary_stamp();

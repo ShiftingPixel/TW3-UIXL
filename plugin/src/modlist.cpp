@@ -1,4 +1,4 @@
-// Mod folders, load order, mods.settings and the build stamp. Taken from ItemXL's build.cpp.
+// Mod folders, load order, mods.settings and the build stamp.
 //
 // Load order: as the game reads Mods\ and mods.settings (see mod_order and parse_mods_settings).
 #include <windows.h>
@@ -206,9 +206,10 @@ bool order_undetermined(const std::vector<std::string>& shippers, const ModSetti
     return with_section >= 2 && unordered;
 }
 
-// The game's order (the first wins): the enabled mod folders, sorted with loads_before. UIXL's own output and Script Merger's folder are left out.
+// The game's order (the first wins): the enabled mod folders, sorted with loads_before. The own output and Script
+// Merger's folder are left out.
 std::vector<std::string> mod_order(const std::string& mods_dir, const ModSettings& ms) {
-    const std::string own = lower(UIXL_OUTPUT_MOD);
+    const std::string own = lower(OUTPUT_MOD);
     std::vector<std::string> mods;
     for (auto& d : list_dirs(mods_dir)) {
         std::string l = lower(d);

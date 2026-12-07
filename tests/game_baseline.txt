@@ -4,14 +4,14 @@
 witcher3.exe 5.0.17.31492
 
 [witcherscript]
-CR4CommonMenu.OnClosingMenu: event OnClosingMenu()
-CR4CommonMenu.OnHotkeyTriggered: event OnHotkeyTriggered(keyCode:EInputKey)
-CR4CommonMenu.OnInputHandled: event OnInputHandled(NavCode:string, KeyCode:int, ActionId:int)
-CR4InventoryMenu.OnInputHandled: event OnInputHandled(NavCode:string, KeyCode:int, ActionId:int)
-CR4MenuBase.OnClosingMenu: event OnClosingMenu()
-CR4MenuPopup.OnClosingMenu: event OnClosingMenu()
-CR4MenuPopup.OnInputHandled: event OnInputHandled(NavCode:string, KeyCode:int, ActionId:int)
-CR4Player.OnSpawned: event OnSpawned( spawnData : SEntitySpawnData )
+wraps CR4CommonMenu.OnClosingMenu: event OnClosingMenu()
+wraps CR4CommonMenu.OnHotkeyTriggered: event OnHotkeyTriggered(keyCode:EInputKey)
+wraps CR4CommonMenu.OnInputHandled: event OnInputHandled(NavCode:string, KeyCode:int, ActionId:int)
+wraps CR4InventoryMenu.OnInputHandled: event OnInputHandled(NavCode:string, KeyCode:int, ActionId:int)
+wraps CR4MenuBase.OnClosingMenu: event OnClosingMenu()
+wraps CR4MenuPopup.OnClosingMenu: event OnClosingMenu()
+wraps CR4MenuPopup.OnInputHandled: event OnInputHandled(NavCode:string, KeyCode:int, ActionId:int)
+wraps CR4Player.OnSpawned: event OnSpawned( spawnData : SEntitySpawnData )
 
 [runtime]
 red.core.events.GameEvent (2 copies, members of componentslib's)

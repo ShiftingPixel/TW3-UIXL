@@ -17,7 +17,6 @@
 // slow frames with the hooks in them and a summary every 10 s; live=0 turns the watching off from the start.
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
-#include <shlobj.h>
 
 #include <atomic>
 #include <chrono>
@@ -41,71 +40,14 @@ static int g_messages = 0;
 static std::vector<std::wstring> g_watch_files;   // the mods' files the start's build read (live changes)
 static std::wstring wide(const std::string& s);
 
-static std::string utf8(const std::wstring& w) {
-    if (w.empty()) return {};
-    int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), nullptr, 0, nullptr, nullptr);
-    std::string s((size_t)n, '\0');
-    WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), &s[0], n, nullptr, nullptr);
-    return s;
-}
-
-// <game>\bin\x64_dx12\witcher3.exe -> <game>
-static std::string game_folder() {
-    wchar_t buf[MAX_PATH * 4];
-    DWORD n = GetModuleFileNameW(nullptr, buf, (DWORD)(sizeof buf / sizeof buf[0]));
-    std::wstring p(buf, n);
-    for (int up = 0; up < 3; up++) {
-        size_t s = p.find_last_of(L"\\/");
-        if (s == std::wstring::npos) return {};
-        p.resize(s);
-    }
-    return utf8(p);
-}
-
-// the folder of UIXL.dll (with MO2 the real folder, not the one MO2 shows the game)
-static std::string dll_folder() {
-    HMODULE self = nullptr;
-    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                       reinterpret_cast<LPCWSTR>(&dll_folder), &self);
-    wchar_t buf[MAX_PATH * 4];
-    DWORD n = GetModuleFileNameW(self, buf, (DWORD)(sizeof buf / sizeof buf[0]));
-    std::wstring p(buf, n);
-    size_t s = p.find_last_of(L"\\/");
-    return s == std::wstring::npos ? std::string() : utf8(p.substr(0, s));
-}
-
-static std::string documents_folder() {
-    PWSTR path = nullptr;
-    std::string out;
-    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Documents, 0, nullptr, &path))) out = utf8(path);
-    CoTaskMemFree(path);
-    return out;
-}
-
 static void log_line(const std::string& m) {
     if (g_api) g_api->Log("UIXL", "%s", m.c_str());
 }
 
-// UIXL.ini: [UIXL] debug=1, stats=1 (anything else, or no file: off), live=0 (anything else, or no file: on). Read as a
-// plain file: GetPrivateProfileInt does not see it through MO2's virtual file system, plain reads do
-// (UIXL reads the mods the same way). Returns the key's value, or def without the file or the key.
+// UIXL.ini next to UIXL.dll: [UIXL] debug=1, stats=1 (anything else, or no file: off), live=0 (anything else, or no
+// file: on). Returns the key's value, or def without the file or the key.
 static std::string ini_value(const char* key, const char* def) {
-    uixl::Bytes b;
-    if (!uixl::read_file(dll_folder() + "\\UIXL.ini", b)) return def;
-    std::string all(b.begin(), b.end()), section;
-    size_t p = 0;
-    while (p < all.size()) {
-        size_t e = all.find('\n', p);
-        if (e == std::string::npos) e = all.size();
-        std::string line = uixl::trim(all.substr(p, e - p));
-        p = e + 1;
-        if (line.empty() || line[0] == ';' || line[0] == '#') continue;
-        if (line[0] == '[') { section = uixl::lower(line); continue; }
-        size_t eq = line.find('=');
-        if (section != "[uixl]" || eq == std::string::npos) continue;
-        if (uixl::lower(uixl::trim(line.substr(0, eq))) == key) return uixl::trim(line.substr(eq + 1));
-    }
-    return def;
+    return uixl::ini_value(uixl::module_folder() + "\\UIXL.ini", "UIXL", key, def);
 }
 static bool ini_flag(const char* key) { return ini_value(key, "0") == "1"; }
 static bool ini_debug() { return ini_flag("debug"); }
@@ -351,11 +293,11 @@ TW3SE_EXPORT int TW3SE_PluginLoad(const TW3SE_Interface* api) {
                   api->gameBuild);
     g_env = env;
     log_line("UIXL " UIXL_VERSION " (runtime " + std::string(uixl::RUNTIME_VERSION) + "), " + g_env);
-    g_opt.game = game_folder();
+    g_opt.game = uixl::game_of_process();
     g_opt.mods_dir = g_opt.game + "\\Mods";
-    std::string docs = documents_folder();
+    std::string docs = uixl::documents_folder();
     g_opt.mods_settings = docs.empty() ? "" : docs + "\\The Witcher 3\\mods.settings";
-    g_opt.out_mod = g_opt.mods_dir + "\\" UIXL_OUTPUT_MOD;
+    g_opt.out_mod = g_opt.mods_dir + "\\" OUTPUT_MOD;
     g_opt.environment = g_env;
     g_opt.log = log_line;
     log_line("game: " + g_opt.game);

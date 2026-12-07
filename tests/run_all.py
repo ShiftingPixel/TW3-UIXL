@@ -89,7 +89,11 @@ def version() -> None:
     out = subprocess.run([paths.CLI, "version"], capture_output=True, text=True).stdout.strip()
     p = [] if out == f"UIXL {want}" else [f"uixl-cli version says {out!r}, version.hpp says {want}"]
     # the version resource (Windows: Properties > Details): VS_FIXEDFILEINFO starts with the signature 0xFEEF04BD
+    note = want
     for exe in ("UIXL.dll", "uixl-cli.exe"):
+        if exe == "UIXL.dll" and not os.path.isfile(paths.DLL):
+            note += ", no UIXL.dll (built without the TW3SE SDK)"   # build.bat cli: the tests need only the CLI
+            continue
         with open(os.path.join(ROOT, "plugin", "out", exe), "rb") as f:
             data = f.read()
         at = data.find(struct.pack("<I", 0xFEEF04BD))
@@ -100,7 +104,7 @@ def version() -> None:
         got = f"{ms >> 16}.{ms & 0xFFFF}.{ls >> 16}"
         if got != want.split("-")[0]:   # the resource has only the numbers ("1.0.1" for "1.0.1-dev")
             p.append(f"{exe}: version resource {got}, version.hpp says {want}")
-    step("version", p, want)
+    step("version", p, note)
 
 
 def g_roundtrip():

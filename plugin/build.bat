@@ -6,7 +6,9 @@ rem   build.bat cli     only uixl-cli.exe (needs no TW3SE SDK; without the SDK t
 setlocal
 cd /d "%~dp0"
 set "SDK=..\third_party\TW3SE-SDK\include"
-set "SRC=src\util.cpp src\bundle.cpp src\yaml.cpp src\cr2w.cpp src\pack.cpp src\modlist.cpp src\deflate.cpp src\redswf.cpp src\swf.cpp src\abc.cpp src\abc_code.cpp src\browse.cpp src\runtime_abc.cpp src\hooks.cpp src\mods.cpp src\build.cpp src\author.cpp src\graphics.cpp src\texture.cpp src\script.cpp src\inner.cpp"
+rem the core: every src\*.cpp but the two programs' own (plugin.cpp, cli.cpp)
+set "SRC="
+for %%f in (src\*.cpp) do if /i not "%%~nf"=="plugin" if /i not "%%~nf"=="cli" call set "SRC=%%SRC%% %%f"
 set "FLAGS=-std=c++17 -O2 -target x86_64-windows-gnu -Isrc -I%SDK% -Wall -static"
 if not exist out mkdir out
 
@@ -33,6 +35,6 @@ if defined DLL (
 )
 
 echo building uixl-cli.exe
-%ZIG% c++ %FLAGS% -o out\uixl-cli.exe %SRC% src\cli.cpp src\version.rc -ladvapi32 || exit /b 1
+%ZIG% c++ %FLAGS% -o out\uixl-cli.exe %SRC% src\cli.cpp src\version.rc -ladvapi32 -lshell32 -lole32 || exit /b 1
 
 if defined DLL (echo done: out\UIXL.dll, out\uixl-cli.exe) else (echo done: out\uixl-cli.exe)

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.2 (unreleased)
+
+- The code that finds the game folder, `local_paths.json`, Documents and `UIXL.ini` is now shared with ItemXL (`folders.cpp`), as are the Python helpers for paths and the game update check
+- `tools\paths.py` finds the game the way `uixl-cli` does: by `content\content0`, and under all three GOG IDs
+- `tests\run_all.py` also runs when only `uixl-cli.exe` is built (`build.bat cli`)
+- A GitHub release of an older version is built with the current build files, so any version can still get its release
+
 ## 1.0.1
 
 - The load order follows the game's rules exactly (taken over from Smooth UI Remastered, with its author's permission): folders whose names do not start with `mod` (such as `~modFoo`, disabled by a mod manager) are ignored, `Enabled=false` disables a mod, a section without a valid `Priority` still counts as listed, and a repeated section keeps its first values. Before, a disabled mod could become the base of a UI file

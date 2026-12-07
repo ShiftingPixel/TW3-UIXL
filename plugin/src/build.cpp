@@ -623,29 +623,29 @@ BuildResult build(const BuildOptions& opt) {
     // ----- does the game read the output? -----
     {
         for (auto& n : ms.notes) warnings.push_back(n);
-        const ModSettings::Entry* self = settings_of(UIXL_OUTPUT_MOD, ms);
+        const ModSettings::Entry* self = settings_of(OUTPUT_MOD, ms);
         if (self && !self->enabled)
-            warnings.push_back(std::string(UIXL_OUTPUT_MOD) + " is disabled in mods.settings (Enabled=0 or false): the game does "
+            warnings.push_back(std::string(OUTPUT_MOD) + " is disabled in mods.settings (Enabled=0 or false): the game does "
                                "not read UIXL's result");
         std::set<std::string> told;
         for (auto& kv : out_files) {
             const UiFile& f = idx.files.at(lower(kv.first));
             std::vector<std::string> shippers;   // the mods with this file, UIXL's output among them
             for (auto& s : f.sources) if (!s.mod.empty()) shippers.push_back(s.mod);
-            shippers.push_back(UIXL_OUTPUT_MOD);
+            shippers.push_back(OUTPUT_MOD);
             if (order_undetermined(shippers, ms))
                 warnings.push_back(kv.first + ": a mod with this file has a section in mods.settings without a valid "
                                    "Priority, so it is not known whether the game reads UIXL's result. Give every mod "
-                                   "there a Priority, and " + std::string(UIXL_OUTPUT_MOD) + " the lowest");
+                                   "there a Priority, and " + std::string(OUTPUT_MOD) + " the lowest");
             for (auto& s : f.sources) {
                 if (s.mod.empty()) continue;
                 const ModSettings::Entry* e = settings_of(s.mod, ms);
                 if (e && !e->enabled) continue;
-                if (loads_before(UIXL_OUTPUT_MOD, s.mod, ms)) continue;
+                if (loads_before(OUTPUT_MOD, s.mod, ms)) continue;
                 if (!told.insert(s.mod).second) continue;
                 warnings.push_back(s.mod + " replaces " + kv.first + " and is listed in mods.settings before " +
-                                   UIXL_OUTPUT_MOD + ": the game reads that mod's file, not UIXL's result. Add [" +
-                                   UIXL_OUTPUT_MOD + "] with Enabled=1 and a Priority below every other mod's to mods.settings");
+                                   OUTPUT_MOD + ": the game reads that mod's file, not UIXL's result. Add [" +
+                                   OUTPUT_MOD + "] with Enabled=1 and a Priority below every other mod's to mods.settings");
             }
         }
     }

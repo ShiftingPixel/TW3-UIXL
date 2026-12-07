@@ -41,7 +41,7 @@ std::string uixl_script(const std::string& build_id, int errors, int conflicts,
     }
     if (errors || conflicts) {
         en += "UIXL: " + std::to_string(errors) + " error(s), " + std::to_string(conflicts) +
-             " conflict(s) in the last build; those hooks are left out. Mods\\" UIXL_OUTPUT_MOD "\\uixl_report.txt, "
+             " conflict(s) in the last build; those hooks are left out. Mods\\" OUTPUT_MOD "\\uixl_report.txt, "
              "TW3SE console: /uixl report";
     }
     std::string s;

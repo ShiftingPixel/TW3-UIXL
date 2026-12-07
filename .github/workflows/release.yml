@@ -4,6 +4,9 @@
 # of CHANGELOG.md as the notes. GitHub adds the source code of the commit as .zip and .tar.gz.
 # A cheap Linux job decides; the Windows build runs only for a release. Run by hand with a commit or tag (ref), it
 # releases that commit instead, e.g. an older version that has no release yet.
+#
+# The sources and the version come from the commit released; the build files (build.bat, version.rc) and the
+# changelog always come from the commit the workflow runs on. For a push both are the same commit.
 name: release
 
 on:
@@ -32,26 +35,21 @@ jobs:
       release: ${{ steps.v.outputs.release }}
       sha: ${{ steps.v.outputs.sha }}
     steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: CHANGELOG.md
       # the full hash of the ref (a short hash, a tag or a branch) from GitHub: only that one commit is fetched
-      - id: ref
+      - id: v
         env:
           GH_TOKEN: ${{ github.token }}
           REF: ${{ inputs.ref }}
         run: |
           sha=$GITHUB_SHA
           if [ -n "$REF" ]; then sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$REF" --jq .sha); fi
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ steps.ref.outputs.sha }}
-          sparse-checkout: |
-            plugin/src/version.hpp
-            CHANGELOG.md
-      - id: v
-        run: |
-          v=$(sed -n 's/^#define UIXL_VERSION "\([^"]*\)".*/\1/p' plugin/src/version.hpp)
+          git fetch --depth 1 origin "$sha"
+          v=$(git show "$sha:plugin/src/version.hpp" | sed -n 's/^#define UIXL_VERSION "\([^"]*\)".*/\1/p')
           echo "version=$v" >> "$GITHUB_OUTPUT"
-          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
           if [[ "$v" == *-* ]]; then echo "no release: $v is a -dev version"; echo "release=false" >> "$GITHUB_OUTPUT"; exit 0; fi
           if git ls-remote --exit-code --tags origin "refs/tags/v$v" >/dev/null; then
             echo "no release: v$v exists"; echo "release=false" >> "$GITHUB_OUTPUT"; exit 0
@@ -75,12 +73,10 @@ jobs:
         with:
           ref: ${{ needs.check.outputs.sha }}
 
-      # an older commit gets this commit's build.bat: older ones have no "cli" (a build without the TW3SE SDK)
-      - name: Current build.bat
-        if: needs.check.outputs.sha != github.sha
+      - name: Build files and changelog of the workflow's commit
         run: |
           git fetch --depth 1 origin ${{ github.sha }}
-          git checkout ${{ github.sha }} -- plugin/build.bat
+          git checkout ${{ github.sha }} -- plugin/build.bat plugin/src/version.rc CHANGELOG.md
 
       - uses: actions/setup-python@v7
         with:

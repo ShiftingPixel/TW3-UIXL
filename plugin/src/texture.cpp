@@ -104,6 +104,17 @@ void alpha_block(const uint8_t px[16][4], Bytes& out) {
 
 }  // namespace
 
+std::string texture_key(const std::string& s) {
+    std::string o;
+    int depth = 0;
+    for (char c : s) {
+        if (c == '{') depth++;
+        else if (c == '}' && depth) depth--;
+        else if (!depth) o += (char)std::tolower((unsigned char)c);
+    }
+    return o;
+}
+
 bool read_png(const Bytes& d, uint32_t& w, uint32_t& h, Bytes& rgba, std::string& error) {
     static const uint8_t sig[8] = {0x89, 'P', 'N', 'G', 13, 10, 26, 10};
     if (d.size() < 33 || std::memcmp(d.data(), sig, 8) != 0) { error = "not a PNG file"; return false; }
