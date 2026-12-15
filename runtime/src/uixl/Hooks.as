@@ -30,7 +30,7 @@ package uixl
 	 */
 	public class Hooks
 	{
-		public static const VERSION:String = "1";
+		public static const VERSION:String = "2";
 
 		private static var chains:Object = {};
 
@@ -203,7 +203,7 @@ package uixl
 			}
 			catch (e:*)
 			{
-				Log.report(c.replace.mod + ": !add " + c.replace.path + " as " + c.replace.target + " failed: " + String(e), self);
+				Log.repeated(c.replace.mod + ": !add " + c.replace.path + " as " + c.replace.target + " failed: " + String(e), self);
 			}
 			return undefined;
 		}

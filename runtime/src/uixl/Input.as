@@ -21,7 +21,8 @@ package uixl
 	 *   });
 	 *
 	 * read() gives every event the same shape, whatever the device:
-	 *   nav     LEFT, RIGHT, UP, DOWN, PRESS (A, Enter, Space), BACK (B, Escape) or null; the raw code is in navCode
+	 *   nav     LEFT, RIGHT, UP, DOWN, PRESS (A, Enter, Space), BACK (B, Escape) or null; the raw code is in navCode.
+	 *           The D-pad comes twice: with nav null (navCode dpad_up ...), then as the arrow key with pad false
 	 *   down    pressed now; up: let go; repeat: held and repeated by the game
 	 *   pad     from the gamepad; code: the key code (keyboard)
 	 */
@@ -163,6 +164,56 @@ package uixl
 			return function():void { stage.removeEventListener(MouseEvent.MOUSE_DOWN, f); };
 		}
 
+		/** the player uses the gamepad now (the game's InputManager, which also decides on the button hints) */
+		public static function get isPad():Boolean
+		{
+			var m:Object = manager();
+			return m != null && m.isGamepad() == true;
+		}
+
+		/**
+		 * fn(pad:Boolean) now and whenever the player changes between gamepad and keyboard or mouse, as long as d is on
+		 * the stage (also when d gets there later). Returns a function that stops it.
+		 */
+		public static function onDevice(d:DisplayObject, fn:Function):Function
+		{
+			var m:Object = null;
+			var last:int = -1;
+			var tell:Function = function(e:Event = null):void {
+				var pad:Boolean = isPad;
+				if (last == int(pad)) return;
+				last = int(pad);
+				try { fn(pad); } catch (err:*) { Log.report("Input.onDevice: the function failed: " + String(err), d); }
+			};
+			var on:Function = function(e:Event = null):void {
+				if (m || !d.stage) return;
+				m = manager();
+				if (!m) return;
+				m.addEventListener("controller_change", tell, false, 0, false);
+				tell();
+				// the manager starts as "gamepad" without an event when the menu sets itself up
+				Frame.repeat(d, 3, function(n:int):Boolean { if (m) tell(); return m == null; });
+			};
+			var off:Function = function(e:Event = null):void {
+				if (m) m.removeEventListener("controller_change", tell);
+				m = null;
+			};
+			d.addEventListener(Event.ADDED_TO_STAGE, on, false, 0, false);
+			d.addEventListener(Event.REMOVED_FROM_STAGE, off, false, 0, false);
+			on();
+			return function():void {
+				off();
+				d.removeEventListener(Event.ADDED_TO_STAGE, on);
+				d.removeEventListener(Event.REMOVED_FROM_STAGE, off);
+			};
+		}
+
+		private static function manager():Object
+		{
+			var c:Object = def("red.game.witcher3.managers.InputManager");
+			return c ? c.getInstance() : null;
+		}
+
 		/** the event in one shape (see above); an event that is not an input event gives nav null and down false */
 		public static function read(event:Object):Object
 		{
@@ -174,7 +225,8 @@ package uixl
 			var n:String = d.navEquivalent ? String(d.navEquivalent) : null;
 			out.navCode = n;
 			out.code = int(d.code);
-			out.pad = d.fromJoystick == true;
+			// The game sets fromJoystick for the left stick alone; the buttons and the D-pad have codes of their own (KeyCode)
+			out.pad = d.fromJoystick == true || (out.code >= 136 && out.code <= 151) || (out.code >= 201 && out.code <= 208) || out.code >= 1000;
 			out.shift = d.shiftKey == true;
 			if (value)
 			{
@@ -214,16 +266,19 @@ package uixl
 			try { fn.length == 0 ? fn() : fn(e); } catch (err:*) { Log.report("Input: the function failed: " + String(err), e.target); }
 		}
 
-		private static function eventType():String
+		internal static function eventType():String
 		{
 			var ie:Object = def("scaleform.clik.events.InputEvent");
 			return ie ? String(ie.INPUT) : null;
 		}
 
+		private static var found:Object = {};
+
 		internal static function def(name:String):Object
 		{
-			try { return getDefinitionByName(name); } catch (e:*) {}
-			return null;
+			var c:Object = found[name];
+			if (c == null) try { c = found[name] = getDefinitionByName(name); } catch (e:*) {}
+			return c;
 		}
 	}
 }

@@ -4,8 +4,8 @@ swf:
   hud:
     class:
       red.game.witcher3.hud.Hud:
-        configUI: !replace mods.uixltesta.TestA.afterHudConfig
-        uixlAlphaReady: !add mods.uixltesta.TestA.afterHudConfig    # a new method, callable from WitcherScript
+        configUI: !replace mods.hooka.HookA.afterHudConfig
+        uixlAlphaReady: !add mods.hooka.HookA.afterHudConfig    # a new method, callable from WitcherScript
       red.game.witcher3.hud.HudModuleManager:
-        FindModuleByName: !wrap mods.uixltesta.TestA.wrapFind
+        FindModuleByName: !wrap mods.hooka.HookA.wrapFind
     access: [red.game.witcher3.hud.states.StateMachine]                # uixl.Access without a hook

@@ -58,21 +58,24 @@ The second builds two programs from the same sources into `plugin\out\`:
 
 The version is set only in `plugin\src\version.hpp`; `version.rc` takes it from there into the version resource of
 both programs, which Windows shows under Properties → Details. The runtime's version is in
-`runtime\src\uixl\Hooks.as` (`VERSION`).
+`runtime\src\uixl\Hooks.as` (`VERSION`): a whole number for mod authors, raised by one in a release that changes what
+mods can use of the runtime.
 
 `plugin\build.bat cli` builds only `uixl-cli.exe`, which needs no TW3SE SDK; without the SDK, `build.bat` does that
 on its own.
 
 ## Releases
 
-Between releases the version ends in `-dev` (`1.0.1-dev`), and `CHANGELOG.md` collects the changes under
-`## 1.0.1 (unreleased)`. To release, remove `-dev` in `version.hpp` and ` (unreleased)` in the changelog, and push to
-`main`. The workflow `.github\workflows\release.yml` then tags the commit (`v1.0.1`), builds `uixl-cli.exe` with
-`build.bat cli`, and publishes a GitHub release with the exe, its SHA-256, a build attestation and the version's part
-of the changelog. It runs only for pushes that change `version.hpp` (or by hand: Actions → release → Run workflow),
-does nothing for a `-dev` version or one that already has a tag, and fails when the changelog has no section for the
-version. It runs no tests: run them before the release. `UIXL.dll` goes to Nexus Mods by
-hand.
+Versions have the form `X.Y.Z`. Between releases the version in `version.hpp` ends in `-dev` (`X.Y.Z-dev`), and
+`CHANGELOG.md` collects the changes under `## X.Y.Z (unreleased)`, where `X.Y.Z` is the next release.
+
+To release, remove `-dev` in `version.hpp` and ` (unreleased)` in the changelog, and push to `main`. The workflow
+`.github\workflows\release.yml` then tags the commit (`vX.Y.Z`), builds `uixl-cli.exe` with `build.bat cli`, and
+publishes a GitHub release with the exe, its SHA-256, a build attestation and the version's part of the changelog.
+
+The workflow runs only for pushes that change `version.hpp` (or by hand: Actions → release → Run workflow). It does
+nothing for a `-dev` version or one that already has a tag, and fails when the changelog has no section for the version.
+It runs no tests: run them before the release. `UIXL.dll` goes to Nexus Mods by hand.
 
 ## Test
 
@@ -108,7 +111,7 @@ The quick run:
 
 Groups run side by side; the results print in order with their times, and "all green" at the end, or the failed
 groups with what went wrong. FFDec compiles are cached by the hash of their sources
-(`%LOCALAPPDATA%\uixl_compile_cache`), so Java only runs for changed code. The tests work in `tests\work`.
+(`%LOCALAPPDATA%\uixl_compile_cache`), so Java only runs for changed code. The tests work in `%TEMP%\uixl-tests`.
 
 The times above are typical for a laptop processor with 10 cores (16 threads). They vary by up to half from run to
 run: the groups compete for the cores, a warm processor clocks down, and the virus scanner checks freshly built
@@ -125,22 +128,24 @@ A case is a folder in `tests\cases` with mods and the output they must give:
 tests\cases\order\
   Mods\modA\uixl\a.yaml   # the case's mods
   Mods\modB\uixl\b.yaml
-  swfs.txt                # the .swf files to make: "<path below Mods> = <name>" (from tests\game\<name>.abc)
+  swfs.txt                # the .swf files to make: "<path below Mods> = <name>" (from tests\mods\<name>.abc)
   mods.settings           # optional: the load order
   expected.txt            # what uixl-cli mods must print
   build.txt               # optional: build the case against the game too; the report is part of the output
 ```
 
 `py tests\test_cases.py --update` writes `expected.txt` from the current output; check the diff before you commit
-it. No binaries are in git: the `.swf` files are made at test time.
+it. The `.swf` files are made at test time.
+
+The hooked code comes from two small mods in `tests\mods`. `py tests\hookmods.py` compiles them again after a change
+(needs FFDec); their compiled code is in git, so the tests run without it.
 
 Every new feature gets either a check in the examples (when an example shows it) or a small case of its own (edge
 cases, conflicts, errors). Keep cases small.
 
 ## Tests in the game
 
-`tests\game*` hold the mods of the tests in the game, each with a script that builds it from the sources. They are
-run by hand, when a change touches how the game plays a file; the results go into
-[Game behavior](05-game-behavior.md).
+When a change touches how the game plays a file, check it by hand in the game, with an example mod or a small mod of
+your own. Such mods do not go into the repository; what they showed goes into [Game behavior](05-game-behavior.md).
 
 Next: [Architecture](02-architecture.md).

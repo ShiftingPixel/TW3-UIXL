@@ -2,6 +2,7 @@ package rtest
 {
 	import flash.display.Sprite;
 	import flash.system.fscommand;
+	import uixl.Control;
 	import uixl.Data;
 	import uixl.Hooks;
 	import uixl.Log;
@@ -116,6 +117,11 @@ package rtest
 
 		private function logLimit():void
 		{
+			var from:int = Log.lines.length;
+			var c:Control = new Control(new Sprite(), function(c:Control):void { throw new Error("again"); });
+			for (var k:int = 1; k < 150; k++) c.redraw();
+			check("an error that repeats", Log.lines.length == from + 5 && String(Log.lines[from + 4]).indexOf("(100 times now)") > 0,
+				(Log.lines.length - from) + " lines, the last " + Log.lines[Log.lines.length - 1]);
 			for (var i:int = 0; i < Log.LIMIT + 50; i++) Log.report("fill " + i);
 			check("Log.lines limit", Log.lines.length == Log.LIMIT && Log.lines[Log.LIMIT - 1] == "fill " + (Log.LIMIT + 49),
 				String(Log.lines.length));

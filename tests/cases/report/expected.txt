@@ -1,12 +1,12 @@
 order: modAlpha, modBeta
-code modAlpha: uixl\alpha.swf: 1 blocks, classes 2, functions 6
+code modAlpha: uixl\alpha.swf: 1 blocks, classes 1, functions 5
 code modBeta: uixl\beta.swf: 1 blocks, classes 1, functions 4
 hook hud red.game.witcher3.hud.states.StateMachine. !access  (modAlpha: uixl\hooks.yaml)
-hook hud red.game.witcher3.hud.Hud.configUI !replace mods.uixltesta.TestA.afterHudConfig (modAlpha: uixl\hooks.yaml)
-hook hud red.game.witcher3.hud.Hud.uixlAlphaReady !add mods.uixltesta.TestA.afterHudConfig (modAlpha: uixl\hooks.yaml)
-hook hud red.game.witcher3.hud.HudModuleManager.FindModuleByName !wrap mods.uixltesta.TestA.wrapFind (modAlpha: uixl\hooks.yaml)
-hook hud red.game.witcher3.hud.Hud.configUI !replace mods.uixltestb.TestB.afterHudConfig (modBeta: uixl\hooks.yaml)
-hook hud red.game.witcher3.hud.modules.HudModuleBase.configUI !after mods.uixltestb.TestB.afterHudConfig (modBeta: uixl\hooks.yaml)
+hook hud red.game.witcher3.hud.Hud.configUI !replace mods.hooka.HookA.afterHudConfig (modAlpha: uixl\hooks.yaml)
+hook hud red.game.witcher3.hud.Hud.uixlAlphaReady !add mods.hooka.HookA.afterHudConfig (modAlpha: uixl\hooks.yaml)
+hook hud red.game.witcher3.hud.HudModuleManager.FindModuleByName !wrap mods.hooka.HookA.wrapFind (modAlpha: uixl\hooks.yaml)
+hook hud red.game.witcher3.hud.Hud.configUI !replace mods.hookb.HookB.afterHudConfig (modBeta: uixl\hooks.yaml)
+hook hud red.game.witcher3.hud.modules.HudModuleBase.configUI !after mods.hookb.HookB.afterHudConfig (modBeta: uixl\hooks.yaml)
 exit 0
 --- build: exit 0
 
@@ -17,14 +17,14 @@ files written: 1
     red.game.witcher3.hud.states.StateMachine  (uixl.Access)
       modAlpha
     red.game.witcher3.hud.Hud.configUI
-      modAlpha  !replace  mods.uixltesta.TestA.afterHudConfig
-      modBeta  !replace  mods.uixltestb.TestB.afterHudConfig
+      modAlpha  !replace  mods.hooka.HookA.afterHudConfig
+      modBeta  !replace  mods.hookb.HookB.afterHudConfig
     red.game.witcher3.hud.Hud.uixlAlphaReady
-      modAlpha  !add  mods.uixltesta.TestA.afterHudConfig
+      modAlpha  !add  mods.hooka.HookA.afterHudConfig
     red.game.witcher3.hud.HudModuleManager.FindModuleByName
-      modAlpha  !wrap  mods.uixltesta.TestA.wrapFind
+      modAlpha  !wrap  mods.hooka.HookA.wrapFind
     red.game.witcher3.hud.modules.HudModuleBase.configUI
-      modBeta  !after  mods.uixltestb.TestB.afterHudConfig
+      modBeta  !after  mods.hookb.HookB.afterHudConfig
 
 left out (mods with errors): 0
 

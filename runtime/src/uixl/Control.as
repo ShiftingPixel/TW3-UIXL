@@ -1,13 +1,15 @@
 package uixl
 {
+	import flash.display.DisplayObject;
 	import flash.display.Sprite;
 	import flash.events.Event;
 	import flash.events.MouseEvent;
+	import flash.utils.Dictionary;
 	import flash.utils.getTimer;
 
 	/**
 	 * A mod's own button-like element: UIXL keeps its state and handles mouse, keyboard and gamepad; the mod draws it.
-	 * There is no look of UIXL's own: draw(c) is called whenever the state changes and draws c.sprite as the mod likes
+	 * There is no look of UIXL's own: draw(c) is called whenever the state or the scale on the screen changes and draws c.sprite as the mod likes
 	 * (vector, bitmap, the game's look from uixl.style, anything).
 	 *
 	 *   var c:Control = new Control(sprite, function(c:Control):void {
@@ -52,16 +54,27 @@ package uixl
 		private var held:Boolean;
 		private var mouseStage:Object;
 
+		private static var sprites:Dictionary = new Dictionary(true);
+
 		public function Control(sprite:Sprite, draw:Function = null)
 		{
 			this.sprite = sprite;
 			this.draw = draw;
+			sprites[sprite] = true;
 			sprite.mouseChildren = false;
 			sprite.addEventListener(MouseEvent.ROLL_OVER, onOver, false, 0, false);
 			sprite.addEventListener(MouseEvent.ROLL_OUT, onOut, false, 0, false);
 			sprite.addEventListener(MouseEvent.MOUSE_DOWN, onMouseDown, false, 0, false);
 			sprite.addEventListener(Event.REMOVED_FROM_STAGE, onRemoved, false, 0, false);
 			redraw();
+			Pixel.watch(sprite, redraw, Pixel.of(sprite));
+		}
+
+		/** the sprite of the control that d is or lies in, or null */
+		public static function around(d:DisplayObject):DisplayObject
+		{
+			while (d && !sprites[d]) d = d.parent;
+			return d;
 		}
 
 		public function get disabled():Boolean { return _disabled; }
@@ -93,7 +106,7 @@ package uixl
 		public function redraw():void
 		{
 			if (draw == null) return;
-			try { draw(this); } catch (e:*) { Log.report("Control: the draw function failed: " + String(e), sprite); }
+			try { draw(this); } catch (e:*) { Log.repeated("Control: the draw function failed: " + String(e), sprite); }
 		}
 
 		/** a press begins (mouse down, A or Enter down); false when disabled or already pressed */

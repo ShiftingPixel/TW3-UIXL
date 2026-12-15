@@ -130,7 +130,7 @@ def g_runtime():
 
 
 def g_hooks():
-    return [("hooks", test_hooks.run(), "patch hud.redswf with the game test's mods; error cases; FFDec")]
+    return [("hooks", test_hooks.run(), "patch hud.redswf with the mods of tests/mods; error cases; FFDec")]
 
 
 def g_cases_build():

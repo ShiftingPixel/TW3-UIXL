@@ -49,6 +49,82 @@ red.game.witcher3.hud.Hud (1 copies, members of hud's)
   onCutsceneStartedOrEnded method public (Boolean):*
   handleGestureTwoFingerSwipe method protected (TransformGestureEvent):void
   frame1 method internal ():*
+red.game.witcher3.managers.InputManager (15 copies, members of componentslib's)
+  constructor method public ():*
+  currentHoldInterval var protected :Number
+  _inputBlocks var private :Object
+  _inputDelegate var protected :InputDelegate
+  _rootStage var protected :DisplayObjectContainer
+  _isGamepad var protected :Boolean
+  _isMouse var protected :Boolean
+  _gpadInputReceived var protected :Boolean
+  _pendedGamepadInput var protected :Boolean
+  _pendedMouseInput var protected :Boolean
+  _holdCount var protected :int
+  _holdInfoMap var protected :Object
+  _holdTimer var protected :Timer
+  _ctrlChangeTimer var protected :Timer
+  _bufMouseX var protected :Number
+  _bufMouseY var protected :Number
+  _platformType var protected :uint
+  _initialized var protected :Boolean
+  _enableHoldEmulation var protected :Boolean
+  _enableInputDeviceCheck var protected :Boolean
+  _swapAcceptCancel var protected :Boolean
+  _lockedControlScheme var protected :uint
+  _gamepadType var protected :uint
+  init method public (DisplayObjectContainer, Boolean=, Boolean=):void
+  addInputBlocker method public (Boolean, String=):void
+  removeInputBlocker method public (String=):void
+  updateInputBlockers method protected ():void
+  forceInputFeedbackUpdate method public ():void
+  get gamepadType getter public ():uint
+  set gamepadType setter public (uint):void
+  get lockedControlScheme getter public ():uint
+  set lockedControlScheme setter public (uint):void
+  get swapAcceptCancel getter public ():Boolean
+  set swapAcceptCancel setter public (Boolean):void
+  get enableInputDeviceCheck getter public ():Boolean
+  set enableInputDeviceCheck setter public (Boolean):void
+  get enableHoldEmulation getter public ():Boolean
+  set enableHoldEmulation setter public (Boolean):void
+  getPlatform method public ():uint
+  isXboxPlatform method public ():Boolean
+  isPsPlatform method public ():Boolean
+  isSwitchPlatform method public ():Boolean
+  isGamepad method public ():Boolean
+  isPsGamepad method public ():Boolean
+  isMouse method public ():Boolean
+  setControllerType method public (Boolean):void
+  setPlatformType method public (uint):void
+  updateInputListeners method protected ():void
+  handleDelegatedInput method protected (InputEvent):void
+  holdProcessing method protected (InputEvent):void
+  getSmallestDelay method protected ():Number
+  handleHoldEvent method protected (Event):void
+  holdDuration method public (InputEvent):int
+  handleMouse method protected (MouseEvent):void
+  setGamepadInputType method protected (Boolean, Boolean, Boolean=):void
+  delayedFireControllerChangeEvent method protected (TimerEvent):void
+  _validatingIsGamepad var protected :Boolean
+  _validatingIsMouse var protected :Boolean
+  fireCtrlChangeEvent method protected (Boolean, Boolean):void
+  validateFireCtrlChangeEvent method protected (Event=):void
+  isGamepadCode method protected (InputDetails):Boolean
+  isGestureCode method protected (InputDetails):Boolean
+  reset method public ():void
+  static LOCKED_SCHEME_NONE const public :uint
+  static LOCKED_SCHEME_GPAD const public :uint
+  static LOCKED_SCHEME_MOUSE const public :uint
+  static CHANGE_CONTROLLER_TYPE_DELAY const protected :Number
+  static CHANGE_CONTROLLER_MOUSE_DELTA const protected :Number
+  static HOLD_DELAY const protected :Number
+  static HOLD_INTERVAL const protected :Number
+  static HOLD_INTERVAL_MIN const protected :Number
+  static HOLD_INTERVAL_SPEED_UP_SCALE const protected :Number
+  static _instance var protected :InputManager
+  static _instanceID var protected :int
+  static getInstance method public final ():InputManager
 red.game.witcher3.utils.CommonUtils (16 copies, members of componentslib's)
   constructor method public ():*
   static drawPie method public final (Graphics, Number, Number=, Number=, Number=):void

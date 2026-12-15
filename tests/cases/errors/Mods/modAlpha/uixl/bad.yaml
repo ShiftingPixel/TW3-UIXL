@@ -3,29 +3,29 @@ $what: 1
 swf: {}
 ---
 swf:
-  hud: {class: {red.game.witcher3.hud.Hud: {configUI: !after mods.uixltesta.TestA.afterHudConfig}}}
+  hud: {class: {red.game.witcher3.hud.Hud: {configUI: !after mods.hooka.HookA.afterHudConfig}}}
 ---
 $code: alpha.swf
 swf:
   hud:
     class:
       red.game.witcher3.hud.Hud:
-        configUI: !after mods.uixltesta.TestA.nope
-        handleInput: mods.uixltesta.TestA.afterHudConfig
-        "get hud name": !after mods.uixltesta.TestA.afterHudConfig
-        constructor: !wrap mods.uixltesta.TestA.afterHudConfig
-        "get newThing": !add mods.uixltesta.TestA.afterHudConfig
+        configUI: !after mods.hooka.HookA.nope
+        handleInput: mods.hooka.HookA.afterHudConfig
+        "get hud name": !after mods.hooka.HookA.afterHudConfig
+        constructor: !wrap mods.hooka.HookA.afterHudConfig
+        "get newThing": !add mods.hooka.HookA.afterHudConfig
         onClose: !after afterHudConfig
         "configUI const abc": !set 1
         "configUI const 30": !set 'thirty'
-        "configUI call foo": !filter mods.uixltesta.TestA.afterHudConfig
-        "override configUI call foo": !after mods.uixltesta.TestA.afterHudConfig
-        "configUI read foo": !after mods.uixltesta.TestA.afterHudConfig
+        "configUI call foo": !filter mods.hooka.HookA.afterHudConfig
+        "override configUI call foo": !after mods.hooka.HookA.afterHudConfig
+        "configUI read foo": !after mods.hooka.HookA.afterHudConfig
   panel: [1, 2]
 ---
 $code: missing.swf
 swf:
-  hud: {class: {red.game.witcher3.hud.Hud: {configUI: !after mods.uixltesta.TestA.afterHudConfig}}}
+  hud: {class: {red.game.witcher3.hud.Hud: {configUI: !after mods.hooka.HookA.afterHudConfig}}}
 ---
 $code: broken.swf
 swf: {}

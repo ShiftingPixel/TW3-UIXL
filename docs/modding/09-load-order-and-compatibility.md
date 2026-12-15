@@ -6,7 +6,8 @@ manager, what happens when two mods cannot work together, and what happens after
 
 ## The load order
 
-UIXL starts from the game's load order:
+When two mods change the same thing, their order decides. UIXL starts from the game's load order, so the result matches
+what players expect from their mod order. UIXL reads the order; it never writes or changes it.
 
 - Only folders whose names start with `mod` are mods. A mod manager that disables a mod by renaming it (`~modFoo`)
   takes it out, and so does any other name (`_modFoo`). A bundle without a `metadata.store` next to it is not read.
@@ -36,6 +37,65 @@ order, not the game's `mods.settings`.
 
 The report prints the result at the top, winner first: "mods with UIXL files, chain order (winner first)". Each
 `$after` has an `[after]` line.
+
+## The output mod and `mods.settings`
+
+The game has to read UIXL's result (`Mods\mod00000_UIXL`) instead of the files it was built from. Without
+`mods.settings`, the game sorts the mods by name, case ignored:
+
+| Place | Mod | Made by |
+|---|---|---|
+| 0 | `mod00000_ItemXL` | [ItemXL](https://github.com/ShiftingPixel/TW3-ItemXL), if you use it |
+| 1 | `mod00000_TW3SE_Files` | TW3SE, only when you use its loose files (`tw3se\files\`) |
+| 2 | `mod00000_UIXL` | UIXL |
+| 3 | `mod0000_MergedFiles` | Script Merger |
+| 4+ | every other mod | |
+
+- **Script Merger:** use it as usual. It merges scripts, not UI files, and UIXL does not read `mod0000_MergedFiles`.
+- **TW3SE's loose files:** they come before UIXL's result. Do not put UI files there: the game would read them instead
+  of the hooked ones.
+
+
+This order is enough when no mod is listed in `mods.settings`. But a mod that **is** listed comes before the mods that
+are not. When such a mod replaces a UI file that UIXL writes and `mod00000_UIXL` is not listed before it, the game reads
+that mod's file, and none of the hooks in it run. The report warns and names the mod:
+
+```
+modOtherMenu replaces gameplay\gui_new\swf\mainmenu\panel_ingamemenu.redswf and is listed in mods.settings
+before mod00000_UIXL: the game reads that mod's file, not UIXL's result. ...
+```
+
+When a listed mod with the same file has no valid `Priority`, it is not known which of the two the game reads, and the
+report warns as well.
+
+UIXL does not change `mods.settings`. The fix is an entry for the output mod with a `Priority` below every other mod's,
+and a `Priority` for every mod listed there:
+
+```
+[mod00000_UIXL]
+Enabled=1
+Priority=0
+```
+
+A mod manager that writes `mods.settings` itself must give `mod00000_UIXL` the same place. At the very first start the
+output mod does not exist yet, so the mod manager cannot list it: close the game once after the first start, check the
+load order, and start the game again.
+
+## With and without a mod manager
+
+UIXL needs nothing from a mod manager. It reads what the game itself sees when it starts: the folders in
+`<game>\Mods` and `Documents\The Witcher 3\mods.settings`. It writes its result into `<game>\Mods\mod00000_UIXL`.
+
+- **Without a mod manager,** mods are folders in `<game>\Mods`, and `mods.settings` is written by hand or not at all.
+  Nothing else is needed.
+- **A mod manager that copies or links the mods into `<game>\Mods`** works the same way: UIXL sees the deployed
+  folders.
+- **A mod manager with a virtual file system** shows the game, and UIXL with it, a `Mods` folder put together from
+  its mods. UIXL reads that folder like a real one. Where the files UIXL writes end up is up to the manager; they
+  must be there again at the next start, or UIXL builds them again.
+
+In every case the game has to read `mod00000_UIXL` before the mods it was built from (above). Reading through a
+virtual file system can be slow; see [Changes while the game runs](10-report-and-console.md#changes-while-the-game-runs).
 
 ## Mods that hook the same method
 
@@ -69,47 +129,7 @@ combines.
 Hooks inside a method combine the same way. Two mods setting one constant to different values (`!set`) are a
 conflict; the first in the load order wins.
 
-## The output mod and `mods.settings`
-
-The game has to read UIXL's result (`Mods\mod00000_UIXL`) instead of the files it was built from. Its name sorts it
-before every other mod, which is enough when no mod is listed in `mods.settings`. But a mod that **is** listed comes
-before the mods that are not. When such a mod replaces a UI file that UIXL writes and `mod00000_UIXL` is not listed
-before it, the game reads that mod's file and none of the hooks in it run. The report warns and names the mod:
-
-```
-modOtherMenu replaces gameplay\gui_new\swf\mainmenu\panel_ingamemenu.redswf and is listed in mods.settings
-before mod00000_UIXL: the game reads that mod's file, not UIXL's result. ...
-```
-
-UIXL does not change `mods.settings`. The fix is an entry for the output mod with a `Priority` below every other
-mod's:
-
-```
-[mod00000_UIXL]
-Enabled=1
-Priority=0
-```
-
-A mod manager that writes `mods.settings` itself must give `mod00000_UIXL` the same place: first, before every other
-mod.
-
-## With and without a mod manager
-
-UIXL needs nothing from a mod manager. It reads what the game itself sees when it starts: the folders in
-`<game>\Mods` and `Documents\The Witcher 3\mods.settings`. It writes its result into `<game>\Mods\mod00000_UIXL`.
-
-- **Without a mod manager,** mods are folders in `<game>\Mods`, and `mods.settings` is written by hand or not at all.
-  Nothing else is needed.
-- **A mod manager that copies or links the mods into `<game>\Mods`** works the same way: UIXL sees the deployed
-  folders.
-- **A mod manager with a virtual file system** shows the game, and UIXL with it, a `Mods` folder put together from
-  its mods. UIXL reads that folder like a real one. Where the files UIXL writes end up is up to the manager; they
-  must be there again at the next start, or UIXL builds them again.
-
-In every case the game has to read `mod00000_UIXL` before the mods it was built from (above). Reading through a
-virtual file system can be slow; see [Changes while the game runs](10-report-and-console.md#changes-while-the-game-runs).
-
-## Whole-file UI mods
+## Mods that replace whole files
 
 A mod that replaces a whole `.redswf` is the **base**: UIXL hooks that mod's copy, so both
 work. The report names the base of every file:
@@ -134,17 +154,6 @@ quietly when something is missing ([Writing AS3](05-writing-as3.md#game-objects)
 
 `uixl-cli where <class>` shows which files define a class and which of their copies are equal.
 
-## Mods that cannot work together
-
-UIXL combines what it can. Where two mods still exclude each other, it says so in two ways:
-
-- **Two `!replace` on one method** are a conflict ([above](#mods-that-hook-the-same-method)). The report names both
-  mods and the winner; the notice after loading a save counts the conflicts.
-- **An author who knows that their mod does not work with another one** writes
-  [`$incompatible: [modOther]`](03-yaml-format.md#incompatible). When both are installed, the mod is left out, and the
-  notice in the game names both mods: "UIXL: modMyMod does not work with modOther and is left out; remove or disable
-  one of them."
-
 ## Classes in several files
 
 Each UI file has its own copy of the classes it uses. A hook under one file name changes only that file's copy; the
@@ -157,6 +166,17 @@ too (first: panel_alchemy); only panel_inventory's copy is hooked. ...
 
 That is right when only that menu matters (the inventory, not the alchemy menu that shares the class). Where the
 class should change everywhere, put it under `"*"` ([YAML format](03-yaml-format.md#swf-files)).
+
+## Mods that cannot work together
+
+UIXL combines what it can. Where two mods still exclude each other, it says so in two ways:
+
+- **Two `!replace` on one method** are a conflict ([above](#mods-that-hook-the-same-method)). The report names both
+  mods and the winner; the notice after loading a save counts the conflicts.
+- **An author who knows that their mod does not work with another one** writes
+  [`$incompatible: [modOther]`](03-yaml-format.md#incompatible). When both are installed, the mod is left out, and the
+  notice in the game names both mods: "UIXL: modMyMod does not work with modOther and is left out; remove or disable
+  one of them."
 
 ## mod.io
 
@@ -177,5 +197,12 @@ method's insides and break more easily ([Hooks](04-hooks.md#inside-a-method-only
 
 A mod's WitcherScript side uses annotations and combines with other script mods without a merge. UIXL's own script
 (`mod00000_UIXL\content\scripts\local\uixl.ws`) needs no merge either.
+
+## Mods that build on other mods
+
+- Name the other mod in [`$requires`](03-yaml-format.md#requires) when your file makes no sense without it, and use
+  [`$if`](03-yaml-format.md#if) for parts that only apply when it is installed.
+- If both mods hook the same method, decide which one is the outer one with [`$after`](03-yaml-format.md#after) instead
+  of telling players to sort their mods.
 
 Next: [Report and console](10-report-and-console.md).

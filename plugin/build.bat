@@ -6,9 +6,9 @@ rem   build.bat cli     only uixl-cli.exe (needs no TW3SE SDK; without the SDK t
 setlocal
 cd /d "%~dp0"
 set "SDK=..\third_party\TW3SE-SDK\include"
-rem the core: every src\*.cpp but the two programs' own (plugin.cpp, cli.cpp)
+rem the core: every src\*.cpp but the two programs' own (plugin.cpp with typing.cpp, cli.cpp)
 set "SRC="
-for %%f in (src\*.cpp) do if /i not "%%~nf"=="plugin" if /i not "%%~nf"=="cli" call set "SRC=%%SRC%% %%f"
+for %%f in (src\*.cpp) do if /i not "%%~nf"=="plugin" if /i not "%%~nf"=="typing" if /i not "%%~nf"=="cli" call set "SRC=%%SRC%% %%f"
 set "FLAGS=-std=c++17 -O2 -target x86_64-windows-gnu -Isrc -I%SDK% -Wall -static"
 if not exist out mkdir out
 
@@ -31,7 +31,7 @@ if defined DLL if not exist "%SDK%\tw3se\tw3se.h" (
 )
 if defined DLL (
     echo building UIXL.dll
-    %ZIG% c++ %FLAGS% -shared -o out\UIXL.dll %SRC% src\plugin.cpp src\version.rc -lshell32 -lole32 || exit /b 1
+    %ZIG% c++ %FLAGS% -shared -o out\UIXL.dll %SRC% src\plugin.cpp src\typing.cpp src\version.rc -lshell32 -lole32 || exit /b 1
 )
 
 echo building uixl-cli.exe

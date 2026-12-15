@@ -12,7 +12,8 @@
 //   /uixl reload     builds now while the game runs, as a change of a file does (see "changes while the game runs")
 //   /uixl live on|off   watch the mods' uixl folders while the game runs (on by default, for this session)
 //
-// Native for WitcherScript (uixl.ws, script.cpp): UIXL_Log(text) writes a message of the runtime to the TW3SE log.
+// Natives for WitcherScript (uixl.ws, script.cpp): UIXL_Log(text) writes a message of the runtime to the TW3SE log,
+// UIXL_Typing(command) reads the keyboard for uixl.TextEntry (typing.cpp).
 // Settings: UIXL.ini next to UIXL.dll; [UIXL] debug=1 makes the runtime report every hook call; stats=1 logs
 // slow frames with the hooks in them and a summary every 10 s; live=0 turns the watching off from the start.
 #define WIN32_LEAN_AND_MEAN
@@ -29,6 +30,7 @@
 #include <vector>
 
 #include "tw3se/tw3se.h"
+#include "typing.hpp"
 #include "uixl.hpp"
 #include "version.hpp"
 
@@ -67,7 +69,7 @@ static void run_build(bool force) {
                           "UIXL: %d files hooked, %d hooks, %d conflicts, %d errors, %d warnings%s. Report: %s\\uixl_report.txt",
                           r.files_written, r.hooks, r.conflicts, r.errors, r.warnings, g_opt.debug ? ", debug on" : g_opt.stats ? ", stats on" : "",
                           g_opt.out_mod.c_str());
-            g_summary = buf;
+            g_summary = r.ok ? buf : "UIXL could not write its output (see the line above); the game starts with the last good one, if there is one";
         }
     } catch (const std::exception& e) {
         g_summary = std::string("UIXL failed: ") + e.what();
@@ -275,11 +277,23 @@ static void native_log(void* self, void* frame, void* result) {
     if (result) *static_cast<bool*>(result) = true;
 }
 
+// import function UIXL_Typing(command : string) : string;
+static void native_typing(void* self, void* frame, void* result) {
+    (void)self;
+    unsigned char buf[16] = {0};
+    g_api->ReadParam(frame, buf);
+    g_api->EndParams(frame);
+    char* text = nullptr;
+    std::memcpy(&text, buf, sizeof text);
+    std::string answer = uixl::typing_command(text ? text : "");
+    if (result) g_api->ReturnString(result, answer.data(), (uint32_t)answer.size());
+}
+
 TW3SE_EXPORT int TW3SE_PluginQuery(TW3SE_PluginInfo* info) {
     info->name = "UIXL";
     info->author = "UIXL";
     info->version = (UIXL_VERSION_MAJOR << 16) | (UIXL_VERSION_MINOR << 8) | UIXL_VERSION_PATCH;
-    info->minInterface = 2;       // Log, RegisterCommand, RegisterNative
+    info->minInterface = 21;      // Log, RegisterCommand, RegisterNative, ReturnString
     return 1;
 }
 
@@ -287,6 +301,7 @@ TW3SE_EXPORT int TW3SE_PluginLoad(const TW3SE_Interface* api) {
     g_api = api;
     api->RegisterCommand("uixl", &cmd_uixl, "UIXL: summary | version | report | rebuild | reload | live on|off");
     api->RegisterNative("UIXL_Log", &native_log, 1);
+    api->RegisterNative("UIXL_Typing", &native_typing, 1);
     char env[128];
     std::snprintf(env, sizeof env, "TW3SE %u.%u.%u (interface %u), game build %08x", api->extenderVersion >> 16,
                   (api->extenderVersion >> 8) & 0xFF, api->extenderVersion & 0xFF, api->interfaceVersion,
@@ -310,6 +325,7 @@ TW3SE_EXPORT int TW3SE_PluginLoad(const TW3SE_Interface* api) {
 
 // `plugin reload UIXL`: the thread ends before the DLL goes
 TW3SE_EXPORT int TW3SE_PluginUnload(void) {
+    uixl::typing_stop();
     g_stop = true;
     if (g_watch && g_watch->joinable()) g_watch->join();
     delete g_watch;

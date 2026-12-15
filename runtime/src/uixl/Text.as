@@ -14,6 +14,22 @@ package uixl
 	public class Text
 	{
 		/**
+		 * The text of a key (a .w3strings file or Mods\<mod>\tw3se\strings) in the game's language; the key itself when
+		 * there is none. Use it for labels that are measured: the game replaces [[key]] in a field's text only when it
+		 * draws, so textWidth, fit and centre would go by the key's own length.
+		 *
+		 *   label.text = Text.loc("mymod_save");
+		 *   Text.fit(label, 20, 12);
+		 */
+		public static function loc(key:String):String
+		{
+			var f:TextField = new TextField();
+			f.text = "[[" + key + "]]";
+			var s:String = f.text;
+			return s == "" || s == "[[" + key + "]]" ? key : s;
+		}
+
+		/**
 		 * Sets the size of the whole text to max, then one smaller at a time down to min while the text is wider than
 		 * the field (less margin units on both sides together).
 		 */

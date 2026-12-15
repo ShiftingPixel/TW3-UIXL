@@ -27,31 +27,31 @@ package uixl
 		{
 			// the class whose accessor sees the member (its value is not undefined) gets the write; else the first
 			// accessor that takes it without an error
-			var list:Array = accessors(self);
+			var list:Array = accessors(self);   // getter, setter, getter, setter ...
 			var i:int;
-			for (i = 0; i < list.length; i++)
+			for (i = 0; i < list.length; i += 2)
 			{
 				var v:* = undefined;
 				try
 				{
-					v = self["uixl$get$" + list[i]](name);
+					v = self[list[i]](name);
 				}
 				catch (e:*)
 				{
 				}
 				if (v !== undefined)
 				{
-					self["uixl$set$" + list[i]](name, value);
+					self[list[i + 1]](name, value);
 					return;
 				}
 			}
 			var first:* = null;
-			for (i = 0; i < list.length; i++)
+			for (i = 0; i < list.length; i += 2)
 			{
 				try
 				{
-					self["uixl$set$" + list[i]](name, value);
-					if (value === undefined || self["uixl$get$" + list[i]](name) !== undefined) return;
+					self[list[i + 1]](name, value);
+					if (value === undefined || self[list[i]](name) !== undefined) return;
 				}
 				catch (e2:*)
 				{
@@ -75,11 +75,11 @@ package uixl
 			var list:Array = accessors(self);
 			if (list.length == 0) throw new ReferenceError("uixl.Access: " + getQualifiedClassName(self) +
 				" has no accessors (hook the class or name it under access: in the YAML)");
-			for (var i:int = 0; i < list.length; i++)
+			for (var i:int = 0; i < list.length; i += 2)
 			{
 				try
 				{
-					var v:* = self["uixl$get$" + list[i]](name);
+					var v:* = self[list[i]](name);
 					if (v !== undefined) return v;
 				}
 				catch (e:*)
@@ -89,15 +89,22 @@ package uixl
 			return undefined;
 		}
 
-		// the keys of the object's classes that have accessors, own class first
+		// class name -> the names of its accessors: they are the same for every object of a class, and walking up the
+		// base classes costs far more than the access itself
+		private static var known:Object = {};
+
+		// the names of the accessors of the object's classes, own class first: getter, setter, getter, setter ...
 		private static function accessors(self:Object):Array
 		{
-			var out:Array = [];
-			var cls:String = getQualifiedClassName(self);
+			var own:String = getQualifiedClassName(self);
+			var out:Array = known[own];
+			if (out != null) return out;
+			out = [];
+			var cls:String = own;
 			while (cls != null && cls != "Object")
 			{
 				var k:String = key(cls);
-				if (("uixl$get$" + k) in self) out.push(k);
+				if (("uixl$get$" + k) in self) out.push("uixl$get$" + k, "uixl$set$" + k);
 				try
 				{
 					cls = getQualifiedSuperclassName(getDefinitionByName(cls));
@@ -107,6 +114,7 @@ package uixl
 					cls = null;
 				}
 			}
+			if (out.length > 0) known[own] = out;
 			return out;
 		}
 

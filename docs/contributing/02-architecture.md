@@ -19,7 +19,8 @@ stamp ─▶ mods ─▶ index of the UI files ─▶ classes ─▶ checks ─�
 ```
 
 1. **Stamp.** `build()` lists the game's bundles, every mod's bundles and `uixl` folder, `mods.settings`, UIXL's own
-   binary and the runtime, with sizes and times. If the result equals `uixl.stamp` in the output, nothing changed
+   binary and the runtime, with sizes and times. If the result, with the files in the output's `content`,
+   equals `uixl.stamp` in the output, nothing changed
    and the build ends. Each folder is listed once; the lists are reused below.
 2. **Mods.** In load order (`modlist.cpp`): each mod's YAML files are read (`yaml.cpp`) and turned into hooks
    (`mods.cpp`), with `$requires`, `$incompatible`, `$if` and `$after` resolved and the `.swf` files of `$code`
@@ -84,6 +85,10 @@ Messages of the runtime (`uixl.Log`) go to WitcherScript as the event `OnUixlLog
 `uixl.ws`, written by every build, catches that event on the HUD, its modules, menus and popups and writes the text
 to the TW3SE log through the native `UIXL_Log` of the plugin. It also takes `OnUixlCapture` of `uixl.Input.capture`:
 while a capture runs, the menus' `OnInputHandled`, the common menu's hotkeys and the menu's navigation are off.
+`OnUixlText` and `OnUixlKeyboard` serve `uixl.TextEntry`: the plugin's native `UIXL_Typing` reads the keyboard through a
+message hook while an entry runs, and the answers go into a text field of the runtime.
+`OnUixlScreen` asks for the screen's resolution (`uixl.Pixel`): the answer is the position of a child the runtime adds
+to the movie's root for the question, so it is there when the event returns.
 
 ## Checks while the game runs
 

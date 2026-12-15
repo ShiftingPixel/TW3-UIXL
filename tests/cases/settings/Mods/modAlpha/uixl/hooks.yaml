@@ -3,6 +3,6 @@ swf:
   hud:
     class:
       red.game.witcher3.hud.Hud:
-        configUI: !after mods.uixltesta.TestA.afterHudConfig
+        configUI: !after mods.hooka.HookA.afterHudConfig
       red.game.witcher3.hud.HudModuleManager:
-        FindModuleByName: !wrap mods.uixltesta.TestA.wrapFind
+        FindModuleByName: !wrap mods.hooka.HookA.wrapFind

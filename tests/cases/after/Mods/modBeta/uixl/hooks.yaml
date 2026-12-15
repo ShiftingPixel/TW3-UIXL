@@ -6,5 +6,5 @@ swf:
     class:
       red.game.witcher3.hud.Hud:
         configUI:
-          - !before mods.uixltestb.TestB.beforeHudConfig
-          - !after mods.uixltestb.TestB.afterHudConfig
+          - !before mods.hookb.HookB.beforeHudConfig
+          - !after mods.hookb.HookB.afterHudConfig

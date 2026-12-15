@@ -1,7 +1,7 @@
 """Loading the mods' UIXL files: uixl-cli mods on each folder of tests/cases.
 
 A case: <case>/Mods/<mod>/uixl/*.yaml, optionally <case>/mods.settings, <case>/swfs.txt (the .swf files to make
-from tests/game/<name>.abc: "<path below Mods> = <name>"), and <case>/expected.txt, the output uixl-cli must print.
+from tests/mods/<name>.abc: "<path below Mods> = <name>"), and <case>/expected.txt, the output uixl-cli must print.
 With <case>/build.txt the case is also built against the game (uixl-cli build) and the report
 (without its first line: time and date) is part of the output.
 The case is copied to the work folder with its .swf files made there (no binaries in git).
@@ -16,7 +16,9 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
-from tools import as3build, paths  # noqa: E402
+sys.path.insert(0, HERE)
+from tools import paths  # noqa: E402
+import hookmods  # noqa: E402
 
 CASES = os.path.join(HERE, "cases")
 
@@ -36,10 +38,8 @@ def output(case: str) -> str:
             if not line or line.startswith("#"):
                 continue
             path, name = (x.strip() for x in line.split("="))
-            with open(os.path.join(HERE, "game", name + ".abc"), "rb") as f:
-                abc = f.read()
             with open(os.path.join(work, "Mods", *path.split("/")), "wb") as f:
-                f.write(as3build.swf_with_abcs([(name, abc)]))
+                f.write(hookmods.swf(name))
     args = [paths.CLI, "mods", os.path.join(work, "Mods")]
     if os.path.isfile(os.path.join(work, "mods.settings")):
         args += ["--settings", os.path.join(work, "mods.settings")]

@@ -5,25 +5,25 @@ swf:
   hud:
     class:
       red.game.witcher3.hud.Hud:
-        configUI: !after mods.uixltesta.TestA.afterHudConfig
+        configUI: !after mods.hooka.HookA.afterHudConfig
 ---
 # skipped: modMissing is not there
 $if: {mod: modMissing}
 $code: alpha.swf
 swf:
-  hud: {class: {red.game.witcher3.hud.Hud: {configUI: !before mods.uixltesta.TestA.afterHudConfig}}}
+  hud: {class: {red.game.witcher3.hud.Hud: {configUI: !before mods.hooka.HookA.afterHudConfig}}}
 ---
 # kept: not / any
 $if: [{not: {mod: modMissing}}, {any: [{mod: modMissing}, {mod: modbeta}]}]
 $code: alpha.swf
 swf:
-  "*": {class: {red.game.witcher3.hud.modules.HudModuleBase: {configUI: !after mods.uixltesta.TestA.afterModuleConfig}}}
+  "*": {class: {red.game.witcher3.hud.modules.HudModuleBase: {configUI: !after mods.hooka.HookA.afterModuleConfig}}}
 ---
 # error: needs modMissing
 $requires: modMissing
 $code: alpha.swf
 swf:
-  hud: {class: {red.game.witcher3.hud.Hud: {configUI: !before mods.uixltesta.TestA.afterHudConfig}}}
+  hud: {class: {red.game.witcher3.hud.Hud: {configUI: !before mods.hooka.HookA.afterHudConfig}}}
 ---
 # error: unknown condition
 $if: {item: Torch}

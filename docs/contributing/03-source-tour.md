@@ -8,7 +8,7 @@ handles, and every runtime class with a comment on how a mod uses it.
 
 | File | Content |
 |---|---|
-| `plugin.cpp` | the TW3SE plugin: `TW3SE_PluginLoad` (finds the folders, runs the build, logs), the console command `uixl`, the native `UIXL_Log`, `UIXL.ini` (`debug`, `stats`, `live`), the thread that watches the mods' files while the game runs |
+| `plugin.cpp` | the TW3SE plugin: `TW3SE_PluginLoad` (finds the folders, runs the build, logs), the console command `uixl`, the natives `UIXL_Log` and `UIXL_Typing`, `UIXL.ini` (`debug`, `stats`, `live`), the thread that watches the mods' files while the game runs |
 | `cli.cpp` | `uixl-cli`: argument parsing and one function per command (`cmd_textures`, ...); the test helpers (`unpack`, `pack`, `tags`, `roundtrip-*`, `patch`, `runtime`, `yaml`) live here too |
 | `version.hpp` | the version, the only place it is set |
 | `version.rc` | the version resource of `UIXL.dll` and `uixl-cli.exe` (Windows: Properties → Details), with the numbers of `version.hpp` |
@@ -22,6 +22,7 @@ handles, and every runtime class with a comment on how a mod uses it.
 | `modlist.cpp` | mod folders, load order from `mods.settings`, the build stamp |
 | `folders.cpp` | the game folder (`find_game`, `game_of_process`), `local_path` (`local_paths.json`), `module_folder`, `documents_folder`, `ini_value` |
 | `browse.cpp` | `UiIndex`: which copy of each UI file the game reads (the game's or a mod's bundle); `ui_read_abcs` |
+| `typing.cpp` | what the player types during a text entry, by a message hook (`uixl.TextEntry`); only in the plugin |
 | `script.cpp` | the generated `uixl.ws`: the runtime's log messages, the menu's keys blocked while `Input.capture` runs, the notice after loading a save (with the mods `$incompatible` left out) |
 
 ## Hooks
@@ -72,6 +73,8 @@ handles, and every runtime class with a comment on how a mod uses it.
 | `Log` | messages as the event `OnUixlLog` of a UI object; a sender off the screen is replaced by the last one on it |
 | `Frame` | work on the next frames |
 | `Pixel`, `Place`, `Screen`, `Text` | drawing and layout of a mod's own elements |
+| `TextEntry` | typing into a field: caret, selection, drawing; the keys come from `typing.cpp` |
+| `Ticker` | the one frame listener `Pixel.keep` and `Place.follow` share |
 | `Input`, `Control`, `Focus` | input and controls for a mod's own elements |
 | `style/Game` | the game's look, optional |
 

@@ -180,6 +180,9 @@ on:
 | a function that is not in the mod's `.swf` | reported once, skipped |
 | the game's own method | passes through as it would without UIXL; inside a `!wrap` it reaches the wrap's function first, and if that does not catch it, it is reported as the wrap's error |
 
+When the same error keeps showing up, for example from a hook that runs every frame, UIXL does not log it every time: it
+reports the first three, and after that only the 10th, the 100th, the 1000th and so on, with the number of times so far.
+
 The first of these messages in a game session also shows as a notification in the game, once the save is loaded;
 the rest go to the TW3SE log only.
 

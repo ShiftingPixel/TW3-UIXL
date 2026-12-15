@@ -1,8 +1,8 @@
 """Tools for mod authors: uixl-cli compile, new, check, schema.
 
-compile: the same ABC as tools/as3build.py for the game test's mod A (FFDec with the runtime as extern), a compile
+compile: the same ABC as tools/as3build.py for tests/mods/modHookA (FFDec with the runtime as extern), a compile
 error and the package uixl are errors. new + compile + check: a skeleton for wrap, after and add compiles and passes
-the checks against the game; a typo in its YAML fails them. schema: the YAMLs of the game tests, of the report case
+the checks against the game; a typo in its YAML fails them. schema: the YAMLs of tests/mods, of the report case
 and of the skeleton pass it; a typo in the file, the class or a top-level key is caught.
 """
 import json
@@ -53,15 +53,15 @@ def run() -> tuple[list[str], str]:
     ff = ["--ffdec", paths.FFDEC]
 
     # compile: the same ABC as the Python way
-    t2a = os.path.join(HERE, "game_t2", "modUIXLT2A")
-    out = os.path.join(work, "t2a.swf")
-    r = cli("compile", t2a, out, *ff)
+    src = os.path.join(HERE, "mods", "modHookA", "src")
+    out = os.path.join(work, "hooka.swf")
+    r = cli("compile", src, out, *ff)
     if r.returncode or not os.path.isfile(out):
-        p.append(f"compile modUIXLT2A: {r.stdout}{r.stderr}")
+        p.append(f"compile modHookA: {r.stdout}{r.stderr}")
     else:
         with open(out, "rb") as f:
             got = abcfile.parse(as3build.extract_abc(f.read()))
-        want = abcfile.parse(as3build.compile_folder(t2a, paths.FFDEC, os.path.join(ROOT, "runtime", "src")))
+        want = abcfile.parse(as3build.compile_folder(src, paths.FFDEC, os.path.join(ROOT, "runtime", "src")))
         # the same code; FFDec orders the pools by the stub, which is written another way, so pool indices (and with
         # them operand bytes and jump distances) may differ: compare each body's instructions by their opcodes
         def ops(abc):
@@ -156,7 +156,8 @@ def run() -> tuple[list[str], str]:
         return p + [f"schema: {r.stdout}{r.stderr}"], ""
     with open(schema_path, encoding="utf-8") as f:
         v = jsonschema.Draft7Validator(json.load(f))
-    good = [os.path.join(HERE, "game_t2", "t2a.yaml"), os.path.join(HERE, "game_t2", "t2b.yaml"),
+    good = [os.path.join(HERE, "mods", "modHookA", "uixl", "hooks.yaml"),
+            os.path.join(HERE, "mods", "modHookB", "uixl", "hooks.yaml"),
             os.path.join(HERE, "cases", "report", "Mods", "modAlpha", "uixl", "hooks.yaml"),
             os.path.join(HERE, "cases", "report", "Mods", "modBeta", "uixl", "hooks.yaml")]
     # the example mods' YAML too: every key a mod may use (texture, $requires, $if, ...) must be valid there

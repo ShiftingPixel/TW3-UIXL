@@ -4,18 +4,18 @@ swf:
   hudd:
     class:
       red.game.witcher3.hud.Hud:
-        configUI: !after mods.uixltesta.TestA.afterHudConfig
+        configUI: !after mods.hooka.HookA.afterHudConfig
   hud:
     class:
       red.game.witcher3.hud.Hudd:
-        configUI: !after mods.uixltesta.TestA.afterHudConfig
+        configUI: !after mods.hooka.HookA.afterHudConfig
       red.game.witcher3.hud.Hud:
-        configUi: !after mods.uixltesta.TestA.afterHudConfig
-        hudName: !after mods.uixltesta.TestA.afterHudConfig
+        configUi: !after mods.hooka.HookA.afterHudConfig
+        hudName: !after mods.hooka.HookA.afterHudConfig
       red.game.witcher3.hud.HudModuleManager:
-        FindModuleByName: !after mods.uixltesta.TestA.wrapFind
-        FindModuleByFilename: !add mods.uixltesta.TestA.afterHudConfig
+        FindModuleByName: !after mods.hooka.HookA.wrapFind
+        FindModuleByFilename: !add mods.hooka.HookA.afterHudConfig
   "*":
     class:
       red.game.witcher3.hud.NoSuchModule:
-        configUI: !after mods.uixltesta.TestA.afterHudConfig
+        configUI: !after mods.hooka.HookA.afterHudConfig

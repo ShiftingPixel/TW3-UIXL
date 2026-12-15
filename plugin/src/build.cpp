@@ -128,8 +128,9 @@ BuildResult build(const BuildOptions& opt) {
     auto add_found = [&](const std::vector<Found>& list) {
         for (auto& f : list) stamp += f.path + "|" + std::to_string(f.size) + "|" + std::to_string(f.time) + "\n";
     };
-    add_found(scan_files(opt.game + "\\content", ".bundle", true));
-    add_found(scan_files(opt.game + "\\dlc", ".bundle", true));
+    std::vector<Found> game_bundles = scan_files(opt.game + "\\content", ".bundle", true);
+    for (auto& f : scan_files(opt.game + "\\dlc", ".bundle", true)) game_bundles.push_back(f);
+    add_found(game_bundles);
     // mod.io mods: the game loads them before every mod in Mods, so a UI file of theirs hides UIXL's
     std::string modio = opt.modio_dir;
     if (modio.empty()) {
@@ -138,26 +139,34 @@ BuildResult build(const BuildOptions& opt) {
     }
     std::vector<Found> modio_bundles = modio.empty() ? std::vector<Found>{} : scan_files(modio, ".bundle", true);
     add_found(modio_bundles);
-    for (auto& m : applied) {
+    std::vector<std::pair<std::string, std::vector<Found>>> of_mods;   // kept: listing the folders again takes seconds under MO2
+    std::vector<std::vector<Found>> bundles_of(applied.size()), uixl_of(applied.size());
+    parallel_for(applied.size(), [&](size_t i) {
+        bundles_of[i] = mod_bundles(opt.mods_dir + "\\" + applied[i]);
+        uixl_of[i] = scan_files(opt.mods_dir + "\\" + applied[i] + "\\uixl", "", true);
+    }, threads);
+    for (size_t i = 0; i < applied.size(); i++) {
+        const std::string& m = applied[i];
+        of_mods.emplace_back(m, std::move(bundles_of[i]));
         // ItemXL's output (XML only, no UI files) is rewritten at every start in which ItemXL builds; ItemXL in turn
         // sees UIXL's output change. Stamping it would make both rebuild at every start
         if (lower(m) == "mod00000_itemxl") continue;
         stamp += "mod " + m + "\n";
-        add_found(mod_bundles(opt.mods_dir + "\\" + m));
-        std::vector<Found> own = scan_files(opt.mods_dir + "\\" + m + "\\uixl", "", true);
-        add_found(own);
-        for (auto& f : own) res.watch.push_back(f.path);
+        add_found(of_mods.back().second);
+        add_found(uixl_of[i]);
+        for (auto& f : uixl_of[i]) res.watch.push_back(f.path);
     }
     std::string stamp_path = opt.out_mod + "\\uixl.stamp";
     Bytes old_stamp;
     lap("stamp");
-    if (!opt.force && !opt.dry_run && read_file(stamp_path, old_stamp) && std::string(old_stamp.begin(), old_stamp.end()) == stamp) {
+    if (!opt.force && !opt.dry_run && read_file(stamp_path, old_stamp) &&
+        std::string(old_stamp.begin(), old_stamp.end()) == stamp + output_stamp(opt.out_mod)) {
         log("nothing changed, keeping " + opt.out_mod + " (" + res.laps + ")");
         return res;
     }
 
     // ----- the mods -----
-    ModSet set = load_mods(opt.mods_dir, ms);
+    ModSet set = load_mods(opt.mods_dir, ms, &applied, &uixl_of);
     std::vector<std::string> errors = set.errors, warnings, conflicts, report = set.report;
     std::set<std::string> failed;   // mods with an error: left out
     auto mod_error = [&](const std::string& mod, const std::string& text) {
@@ -176,7 +185,7 @@ BuildResult build(const BuildOptions& opt) {
     std::string classes_cache;                                   // the next uixl.classes
     std::map<std::string, std::vector<size_t>> by_file;          // lower depot path -> hooks
     if (!set.hooks.empty()) {
-        idx.load(opt.game, opt.mods_dir, opt.mods_settings);
+        idx.load(of_mods, std::move(game_bundles), threads);
         lap("index");
         // the classes of every file's base: for "*" and for the warning about a class in several files
         // Reading every file takes seconds, so the lists are kept in <out_mod>\uixl.classes, by bundle entry (bundle
@@ -706,9 +715,18 @@ BuildResult build(const BuildOptions& opt) {
     std::string ws = uixl_script(now_text() + " " + std::to_string(fnv1a64(res.report)), (int)errors.size(),
                                  (int)conflicts.size(), set.incompatible);
     make_dirs(stage + "\\content\\scripts\\local");
-    write_file(stage + "\\content\\scripts\\local\\uixl.ws", ws.data(), ws.size());
+    res.ok &= write_file(stage + "\\content\\scripts\\local\\uixl.ws", ws.data(), ws.size());
     if (!classes_cache.empty()) write_file(stage + "\\uixl.classes", classes_cache.data(), classes_cache.size());
-    if (res.ok) write_file(stage + "\\uixl.stamp", stamp.data(), stamp.size());
+    if (res.ok) {
+        stamp += output_stamp(stage);
+        res.ok = write_file(stage + "\\uixl.stamp", stamp.data(), stamp.size());
+    }
+    if (!res.ok) {
+        std::string msg = "cannot write " + stage + ": no rights to write there, or a program blocks it (a virus scanner, "
+                                        "Windows' controlled folder access)";
+        res.report += "\nERROR: " + msg + "\n";
+        log(msg);
+    }
 
     if (res.ok) {
         // file by file into the output folder (ItemXL's way): the folder keeps its place, a locked file fails alone.

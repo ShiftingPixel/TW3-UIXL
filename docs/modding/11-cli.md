@@ -162,4 +162,17 @@ changed. Use it to test a set of mods, or to look at the report before you start
 
 The mods' UIXL files as UIXL reads them: their order, code, hooks and errors, without building.
 
+## `version`
+
+```powershell
+uixl-cli version
+```
+
+Prints UIXL's version.
+
+## Commands for tests
+
+`yaml`, `pack`, `tags`, `roundtrip-redswf`, `roundtrip-abc`, `runtime`, `patch`, and `pack-content` exist for the test
+suite; see [Building and testing](../contributing/01-building-and-testing.md).
+
 Next: [VS Code](12-vscode.md).

@@ -9,5 +9,3 @@ third_party/*
 examples/*/uixl/*.swf
 examples/*/uixl/*.swf.hash
 examples/*/uixl/*.dds
-tests/game_t5/modUIXLT5Gwint/uixl/*.swf
-tests/game_t5/modUIXLT5Gwint/uixl/*.swf.hash

@@ -1,17 +1,23 @@
 # Troubleshooting
 
-Start with the [report](10-report-and-console.md): most problems are named there. For problems while the game runs,
-the TW3SE log (`<game>\bin\x64_dx12\tw3se\tw3se.log`) has UIXL's `[UIXL]` lines and the script compiler's messages.
+Start with the [report](10-report-and-console.md): most problems are named there. The TW3SE log
+(`<game>\bin\x64_dx12\tw3se\tw3se.log`) has UIXL's `[UIXL]` lines and the script compiler's messages.
 
-## My mod is not in the report
+## Nothing seems to happen at game start
+
+- Is `UIXL.dll` in `<game>\bin\x64_dx12\tw3se\plugins\` and TW3SE installed? The TW3SE log lists loaded plugins.
+- If nothing changed, UIXL keeps the last output on purpose. To force a build, delete the folder
+  `Mods\mod00000_UIXL` and start the game.
+- Does the TW3SE log say `cannot write ...`? UIXL could not write its output: the game folder has no write rights, or a
+  program blocks it (a virus scanner, Windows' controlled folder access).
+
+## My YAML file is not in the report
 
 - Is the YAML file in `Mods\<mod>\uixl\` and does it end in `.yaml` or `.yml`?
 - Is the mod enabled in `mods.settings`?
 - A syntax error skips the whole file: look under `ERRORS` for the file name and line. A typical one is a key
   indented under the wrong class, or a tag without a space (`!after`, then the function).
 - A `$requires` that does not hold skips the document with an error; an `$if` that does not hold shows as `[if]`.
-- Nothing changed since the last start? UIXL then keeps the last output. Delete
-  `Mods\mod00000_UIXL\uixl.stamp` to force a build, or run `/uixl rebuild` in the console and restart.
 
 ## The report has an error
 
@@ -42,6 +48,12 @@ the mod in.
 - Is the base a whole-file mod with another version of the method? The report warns ("the base of X (modY) changed
   this method").
 
+## A change made while the game runs does not show
+
+The game takes a change at its next start. While it runs, UIXL only checks the changed files and logs the result
+(`live: ...`). A new file or mod is not watched until `/uixl reload`. If the log says "live: watching off for this
+session", a look at the files took too long; `/uixl reload` still checks.
+
 ## An element of my mod looks wrong
 
 | What you see | Cause and what to do |
@@ -64,30 +76,9 @@ screenshot suggests.
 
 - Use `uixl.Input.listen` on the stage: the game's input arrives at the focused component, not at your sprite.
 - A menu that takes every gamepad button leaves none free; enter your elements from the game's own navigation
-  (`Focus.atBottom`) instead of a button of their own.
+  (`Focus.join`) instead of a button of their own.
 - While a `uixl.Focus` group has the focus, the game sees no arrows, A or B. Leave the group (`leave()`) when your
   element closes.
-
-## A log line of my mod never arrives
-
-The sender was not on the screen and no other sender of that UI file had been before (see
-[Messages](05-writing-as3.md#messages-uixllog)). Send with `self` of the menu or of a component on it.
-
-## The script side does not compile
-
-The game ends right after loading scripts, or the TW3SE log has "compiler ERROR" with a file and line. Common causes:
-
-- An event without a `return` on every path, or an empty `return;` in an event. Events return `bool`, also with
-  `@wrapMethod`.
-- A write through a call's result (`GetSomething().field = x`) or an array method on it (`GetList().Size()`):
-  WitcherScript needs a local variable first.
-- Two mods define the same field or method.
-
-## A change does not show while the game runs
-
-The game takes a change at its next start. While it runs, UIXL only checks the changed files and logs the result
-(`live: ...`). A new file or mod is not watched until `/uixl reload`. If the log says "live: watching off for this
-session", a look at the files took too long; `/uixl reload` still checks.
 
 ## The texture is wrong
 
@@ -97,15 +88,32 @@ session", a look at the files took too long; `/uixl reload` still checks.
 - No change: another mod replaces the same texture and wins (warning in the report), or the image you see is in
   another texture of the file.
 
+## A log line of my mod never arrives
+
+The sender was not on the screen and no other sender of that UI file had been before (see
+[Messages](05-writing-as3.md#messages-uixllog)). Send with `self` of the menu or of a component on it.
+
 ## The game stutters in a menu
 
 `stats=1` in `UIXL.ini` logs slow frames with the hooks in them. A hook on a method that runs many times per frame
 (`validateNow`, `draw`, a slot's `updateData`) should be minimal; move the work to a method that runs once per
 change.
 
+## The game ends right after loading scripts
+
+A script does not compile. The TW3SE log has "compiler ERROR" with the file and line. Common causes:
+
+- An event wrapped with a return type. Events always return `bool` implicitly; write
+  `@wrapMethod(CR4Player) function OnHolsteredItem(category : name, slotName : name)` without `: bool`.
+- An event without a `return` on every path, or with an empty `return;`.
+- A write through a call's result (`GetSomething().field = x`) or an array method on it (`GetList().Size()`):
+  WitcherScript needs a local variable first.
+- Two mods define the same field or method.
+
 ## The game crashes
 
 See [After a crash](10-report-and-console.md#after-a-crash): the call stack tells whether the UI was at work. Disable
-UIXL mods one by one to find the one that causes it.
+UIXL mods one by one to find the one that causes it, or remove `UIXL.dll` and `mod00000_UIXL` together to test without
+UIXL.
 
 Next: [Examples](14-examples.md).

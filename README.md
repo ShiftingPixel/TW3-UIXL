@@ -34,7 +34,8 @@ need Git to download or build the source this way.
 - Takes graphics from the mod's `.swf` and replaces the game's UI textures with PNG or DDS images.
 - Builds on top of whole-file UI mods instead of replacing them.
 - Gives mods a runtime of small helpers: private members, state of their own, sharp lines in the scaled menus,
-  placing next to the game's elements, keyboard and gamepad input, buttons and focus groups, the game's look.
+  placing next to the game's elements, keyboard and gamepad input, buttons, focus groups and text fields, the game's
+  look.
 - Reports conflicts, errors and hooked methods that changed after a game update; a mod can name mods it does not
   work with, and the notice in the game tells the player which two clash.
 - Watches the mods' files while the game runs: when you save a YAML or `.swf` in your editor, UIXL checks it and

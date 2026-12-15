@@ -39,6 +39,10 @@ the game does with a file.
 | Shapes of the timeline are not `flash.display.Shape` objects | `Place.bounds` counts leaves of any kind |
 | A module that fades in has alpha 0 when it is laid out | `Place` has `fading`; layout checks use `visible` |
 | The menus are scaled to the resolution; a unit is rarely a whole pixel | `uixl.Pixel` |
+| `[[key]]` in a text field is replaced when it is drawn; `textWidth` stays that of the key, `text` gives the translation | `Text.loc` reads it back from a field |
+| The game's window is an ANSI window: its `WM_CHAR` has no characters outside the system's code page. Flash has no clipboard | `typing.cpp` asks the keyboard layout and reads the clipboard |
+| A menu's lists get a key at the stage with priority 0, the menu itself with -10 (next module, close). Only the module with `focused` 1 acts; the lists of the others keep their `selectedIndex` | `Focus.join` looks in between, with -9 |
+| The stage is 1920 units wide on 16:9 and 16:10, whatever the resolution (1920 × 1200 on a 2560 × 1600 screen) | `uixl.Pixel` gets the resolution from WitcherScript |
 
 ## Input (CLIK)
 
@@ -48,7 +52,9 @@ the game does with a file.
 | The inventory listens on the stage at priority 0, `CoreMenu.handleInputNavigate` at -10 | `Input` listens at 1000, before both |
 | A menu's frame (`panel_common`) is a UI file of its own with its own input delegate and stage: it gets every key, and on a key's release its input hints call `OnInputHandled` in WitcherScript (Space typed into a name equipped the selected item; consuming on the inventory's delegate did not stop it) | `Input.capture` sends `OnUixlCapture`; `uixl.ws` makes `OnInputHandled` and the frame's hotkeys do nothing meanwhile |
 | The game gives Space the navigation code of Enter (`InputDelegate.inputToNav`) | `Input.char` gives Space as `" "`; text entry checks it before `nav` |
+| The skill slots are a ring: each slot has fixed targets (`navigationUp` ...), up from the top one is the bottom one, and the mutagens lead to each other. The skill tree on the left (`CharacterSkillsGridModule`) is no list and moves with the left stick's axis (code 1000) | `Focus.join` has `edge`; `Focus` uses the axis up while it is active |
 | `Keyboard.capsLock` gives nothing | `Input.capsLock` counts presses during a capture |
+| `fromJoystick` is set for the left stick alone; buttons have key codes 136 to 151, the D-pad 142 to 145 (`dpad_up` ...). The game sends a press of the D-pad twice: this code, then the arrow key, as from the keyboard; its lists act on the arrow key only | `Input.read` takes `pad` from the codes too; `Focus` uses `dpad_...` up without a step, the arrow key moves |
 | Every gamepad button has a use in the skill menu and the inventory | documented for mods: enter a mod's elements from the game's navigation |
 
 ## Textures
@@ -56,6 +62,7 @@ the game does with a file.
 | Behavior | Consequence |
 |---|---|
 | The DXT data of a `CSwfTexture` has the two 32-bit words of each 8-byte half swapped (indices first, then end points) against DDS order; confirmed by decoding the game's textures and by a replaced texture in the game | `dxt_swap_order` on export and on every replacement |
+| A `.redswf` given to the running game from memory (TW3SE `FileSet`, interface 31) runs its new code, but the `CSwfTexture` images in it are missing (drawn bright green), also in a menu that was not loaded before | a changed mod takes effect at the next start; the live check only checks |
 | Every UI texture is DXT1 or DXT5 with one mip | replacements are encoded the same way |
 | A texture's `.dds` name carries a `{...}` of the game's export that changed with a patch (`panel_meditation_clock`: `{742eda53}`, later `{0d2d314e}`) | texture names are compared without it (`texture_key`); the docs and examples leave it out |
 | An atlas is cut by position (`DefineSubImage`) | a replacement of an atlas must keep its size |

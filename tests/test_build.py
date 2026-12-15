@@ -5,6 +5,7 @@ uixl-cli itself, as a mod folder of its own); a second build without changes kee
 changed YAML rebuilds; "*" goes into every file that defines the class; a mod's whole copy of the file is the base;
 with no hooks left the output has no content.
 """
+import ctypes
 import os
 import shutil
 import subprocess
@@ -42,13 +43,22 @@ def wrapped_in_game(ws: str) -> list[str]:
     return p
 
 
+def cpu_seconds(p: subprocess.Popen) -> float:
+    """the processor time an ended process used: unlike the time on the clock, it does not grow with the other tests
+    that run at the same time"""
+    times = [ctypes.c_ulonglong() for _ in range(4)]   # created, ended, kernel, user; in units of 100 ns
+    if not ctypes.windll.kernel32.GetProcessTimes(ctypes.c_void_p(int(p._handle)), *map(ctypes.byref, times)):
+        raise ctypes.WinError()
+    return (times[2].value + times[3].value) / 1e7
+
+
 def build(mods: str, out: str, force: bool = False, settings: str = "", modio: str = "") -> tuple[subprocess.CompletedProcess, float]:
     args = [paths.CLI, "build", "--mods", mods, "--out", out] + (["--force"] if force else [])
     args += ["--settings", settings] if settings else []
     args += ["--modio", modio or os.path.join(paths.WORK, "build", "no-modio")]
-    t = time.time()
-    r = subprocess.run(args, capture_output=True, text=True)
-    return r, time.time() - t
+    p = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    out_text, err_text = p.communicate()
+    return subprocess.CompletedProcess(args, p.returncode, out_text, err_text), cpu_seconds(p)
 
 
 def classes_from_output(out: str, file: str = "hud") -> str:
@@ -76,7 +86,7 @@ def run() -> list[str]:
     if r.returncode or "files written: 1" not in r.stdout or "(base: the game)" not in r.stdout:
         return [f"build failed: {r.stdout}{r.stderr}"]
     c = classes_from_output(out)
-    for want in ("from modOutput", "uixl.Hooks", "mods.uixltesta.TestA", "mods.uixltestb.TestB", "red.game.witcher3.hud.Hud "):
+    for want in ("from modOutput", "uixl.Hooks", "mods.hooka.HookA", "mods.hookb.HookB", "red.game.witcher3.hud.Hud "):
         if want not in c:
             p.append(f"the output's hud.redswf lacks {want!r}")
     for f in ("uixl.stamp", "uixl_report.txt", os.path.join("content", "blob0.bundle"), os.path.join("content", "metadata.store")):
@@ -87,7 +97,26 @@ def run() -> list[str]:
     if "nothing changed" not in r.stdout:
         p.append(f"a second build without changes did not keep the output: {r.stdout.strip()[:300]}")
     elif secs > 1:
-        p.append(f"a build without changes took {secs:.2f}s (goal: under 1s)")
+        p.append(f"a build without changes used {secs:.2f}s of processor time (goal: under 1s)")
+
+    # a file of the output is gone: built again, though the inputs are the same
+    os.remove(os.path.join(out, "content", "blob0.bundle"))
+    r, _ = build(mods, out)
+    if "nothing changed" in r.stdout or not os.path.isfile(os.path.join(out, "content", "blob0.bundle")):
+        p.append("a missing file of the output was not built again")
+    r, _ = build(mods, out)
+    if "nothing changed" not in r.stdout:
+        p.append("after a missing file was built again, the next build did not keep the output")
+    # an output folder that cannot be made (a file is in its way): an error, with and without hooks
+    blocked = os.path.join(work, "blocked")
+    with open(blocked, "w") as f:
+        f.write("x")
+    none = os.path.join(work, "NoMods")
+    os.makedirs(none)
+    for m in (mods, none):
+        r, _ = build(m, os.path.join(blocked, "mod00000_UIXL"))
+        if r.returncode == 0 or "cannot write" not in r.stdout:
+            p.append(f"an output that cannot be written is no error: {r.stdout[-300:]}")
 
     # ItemXL's output, rewritten at each of its builds, does not make UIXL build again
     ix = os.path.join(mods, "mod00000_ItemXL", "content")
@@ -156,19 +185,19 @@ def run() -> list[str]:
     star = os.path.join(mods, "modBeta", "uixl", "hooks.yaml")
     with open(star, "a", encoding="utf-8") as f:
         f.write("  \"*\":\n    class:\n      red.game.witcher3.hud.modules.HudModuleBase:\n"
-                "        configUI: !after mods.uixltestb.TestB.afterHudConfig\n")
+                "        configUI: !after mods.hookb.HookB.afterHudConfig\n")
     r, _ = build(mods, out)
     n = next((int(l.split(":")[1]) for l in r.stdout.splitlines() if l.startswith("files written:")), 0)
     if n < 20 or r.returncode:
         p.append(f"\"*\" on HudModuleBase: {n} files written, expected about 30; {r.stdout[-400:]}")
     # "*": a member some copies of the class lack leaves those files out; only missing everywhere is an error
     with open(star, "a", encoding="utf-8") as f:
-        f.write("      red.core.CoreMenu:\n        showAnimation: !after mods.uixltestb.TestB.afterHudConfig\n")
+        f.write("      red.core.CoreMenu:\n        showAnimation: !after mods.hookb.HookB.afterHudConfig\n")
     r, _ = build(mods, out)
     if r.returncode or "ERRORS: 0" not in r.stdout or "[*]" not in r.stdout or "left out of" not in r.stdout:
         p.append(f"\"*\" with a member missing in some files: {r.stdout[-600:]}")
     with open(star, "a", encoding="utf-8") as f:
-        f.write("        noSuchMethodAnywhere: !after mods.uixltestb.TestB.afterHudConfig\n")
+        f.write("        noSuchMethodAnywhere: !after mods.hookb.HookB.afterHudConfig\n")
     r, _ = build(mods, out)
     if "noSuchMethodAnywhere: no such member" not in r.stdout:
         p.append(f"\"*\" with a member missing in every file: expected an error; {r.stdout[-600:]}")
@@ -181,10 +210,10 @@ def run() -> list[str]:
     inner = os.path.join(mods, "modBeta", "uixl", "inner.yaml")
     with open(inner, "w", encoding="utf-8") as f:
         f.write("$code: beta.swf\nswf:\n  hud:\n    class:\n      red.game.witcher3.hud.Hud:\n"
-                "        configUI call dispatchEvnt: !before mods.uixltestb.TestB.beforeHudConfig\n"
+                "        configUI call dispatchEvnt: !before mods.hookb.HookB.beforeHudConfig\n"
                 "        configUI const 12345: !set 1\n"
-                "        override nope: !after mods.uixltestb.TestB.afterHudConfig\n"
-                "        override configUI: !after mods.uixltestb.TestB.afterHudConfig\n")
+                "        override nope: !after mods.hookb.HookB.afterHudConfig\n"
+                "        override configUI: !after mods.hookb.HookB.afterHudConfig\n")
     r, _ = build(mods, out)
     for want in ("no call dispatchEvnt in it; did you mean dispatchEvent?", "no const 12345 in it; its constants:",
                  "no base class of red.game.witcher3.hud.Hud in hud has a method nope",
@@ -193,9 +222,9 @@ def run() -> list[str]:
             p.append(f"inner checks: expected {want!r}; " + r.stdout.split("ERRORS:")[-1][:600])
     with open(inner, "w", encoding="utf-8") as f:
         f.write("$code: beta.swf\nswf:\n  hud:\n    class:\n      red.game.witcher3.hud.Hud:\n"
-                "        configUI call dispatchEvent: !before mods.uixltestb.TestB.beforeHudConfig\n"
+                "        configUI call dispatchEvent: !before mods.hookb.HookB.beforeHudConfig\n"
                 "        \"configUI const 'OnConfigUI'\": !set 'OnConfigUI2'\n"
-                "        override onCoreInit: !after mods.uixltestb.TestB.afterHudConfig\n")
+                "        override onCoreInit: !after mods.hookb.HookB.afterHudConfig\n")
     r, _ = build(mods, out)
     if r.returncode or "ERRORS: 0" not in r.stdout:
         p.append("inner: a valid call, const and override do not build: " + r.stdout[-600:])
@@ -223,6 +252,8 @@ def run() -> list[str]:
     for want in ("import function UIXL_Log(text : string) : bool;", "@addMethod(CR4ScriptedHud)", "@addMethod(CR4Menu)",
                  "@addMethod(CR4Popup)", "@addMethod(CR4HudModuleBase)", "event OnUixlLog(text : string)",
                  'function UIXL_BuildProblems() : string { return ""; }', "event OnUixlCapture(on : bool)",
+                 "event OnUixlScreen()", "event OnUixlText(command : string)",
+                 "import function UIXL_Typing(command : string) : string;",
                  "@wrapMethod(CR4CommonMenu)\nfunction OnInputHandled(", "@wrapMethod(CR4InventoryMenu)\nfunction OnInputHandled(",
                  "@wrapMethod(CR4MenuPopup)\nfunction OnInputHandled(", "@wrapMethod(CR4CommonMenu)\nfunction OnHotkeyTriggered("):
         if want not in ws:

@@ -1,5 +1,5 @@
 """UIXL's runtime: built from the current sources, embedded as built, and shaped as the trampolines
-and mods expect it. Its behaviour in the game is checked by the game tests (tests/game*)."""
+and mods expect it. Its behaviour in the game is checked by hand."""
 import os
 import subprocess
 import sys

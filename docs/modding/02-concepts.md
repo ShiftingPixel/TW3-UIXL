@@ -110,11 +110,12 @@ UIXL writes its result into `<game>\Mods\mod00000_UIXL`:
 | `content\blob0.bundle`, `content\metadata.store` | the hooked UI files; the game reads these instead of their bases |
 | `content\scripts\local\uixl.ws` | UIXL's WitcherScript part: the runtime's log messages, the menu's keys blocked while `Input.capture` runs, and the notice after loading a save |
 | `uixl_report.txt` | the [report](10-report-and-console.md) |
-| `uixl.stamp` | what the last build was made from; used to skip unchanged starts |
+| `uixl.stamp` | what the last build was made from and the files it wrote; used to skip unchanged starts |
+| `uixl.classes` | the classes of the game's UI files, kept so that the next build is faster |
 | `uixl.fingerprints` | a fingerprint of every hooked method; a game update that changes one is reported |
 
 Never edit these files: the next build replaces them. Deleting the folder is safe; UIXL builds it again at the next
-start. The installed game files are never changed. With no UIXL mod installed, the output has no content and the
+start. The installed game files are never changed. With no UIXL mod installed, the output has no UI files, and the
 game runs as without UIXL.
 
 The game has to read `mod00000_UIXL` before the bases it was built from. Its name sorts it first; a mod manager or

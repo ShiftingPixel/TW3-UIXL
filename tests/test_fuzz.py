@@ -16,6 +16,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 sys.path.insert(0, HERE)
 from tools import paths  # noqa: E402
+import hookmods  # noqa: E402
 import test_redswf  # noqa: E402
 
 LIMIT = 60          # seconds per call: more is a hang
@@ -89,14 +90,8 @@ def run() -> tuple[list[str], str]:
     abc_path = os.path.join(work, "runtime.abc")
     subprocess.run([cli, "runtime", abc_path], capture_output=True)
     abc = open(abc_path, "rb").read()
-    mod_swfs = glob.glob(os.path.join(paths.WORK, "game_t4", "**", "t4.swf"), recursive=True)
-    if not mod_swfs:
-        subprocess.run([sys.executable, os.path.join(HERE, "game_t4", "build_t4.py")], capture_output=True)
-        mod_swfs = glob.glob(os.path.join(paths.WORK, "game_t4", "**", "t4.swf"), recursive=True)
-    if not mod_swfs:
-        return ["no mod .swf to patch with (tests/game_t4/build_t4.py, needs FFDec)"], ""
-    mod_code = mod_swfs[0]
-    hook = ["--hook", "red.game.witcher3.hud.Hud.configUI=after:m:mods.uixlt4.T4.afterHudConfig"]
+    mod_code = hookmods.make(hookmods.A, os.path.join(work, "Mods"))
+    hook = ["--hook", "red.game.witcher3.hud.Hud.configUI=after:m:mods.hooka.HookA.afterHudConfig"]
     good = call([cli, "patch", test_redswf.extract_sample(), os.path.join(work, "good.out"), "--mod", "m", mod_code] + hook)
     if good or not os.path.isfile(os.path.join(work, "good.out")):
         return [f"the undamaged inputs do not patch: {good}"], ""
@@ -129,12 +124,12 @@ def run() -> tuple[list[str], str]:
     shutil.copy(test_redswf.extract_sample(), content)
     packed = os.path.join(work, "packed")
     subprocess.run([cli, "pack-content", os.path.join(work, "loose"), packed], capture_output=True, check=True)
-    t4_mod = os.path.dirname(os.path.dirname(mod_code))   # game test T4's mod: hooks into hud
+    good_mod = os.path.join(work, "Mods", hookmods.A)   # hooks into hud
     for name in ("blob0.bundle", "metadata.store"):
         data = open(os.path.join(packed, name), "rb").read()
         for i, (what, d) in enumerate(damaged(data, rnd, PER_INPUT // 3)):
             mods = os.path.join(work, f"mods_{name}_{i}")
-            shutil.copytree(t4_mod, os.path.join(mods, "modUIXLT4"))
+            shutil.copytree(good_mod, os.path.join(mods, hookmods.A))
             shutil.copytree(packed, os.path.join(mods, "modBroken", "content"))
             save(os.path.join(f"mods_{name}_{i}", "modBroken", "content", name), d)
             jobs.append((f"a mod's {name}, {what}: build",

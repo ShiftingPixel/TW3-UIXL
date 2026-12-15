@@ -121,22 +121,25 @@ struct Doc {
 
 }  // namespace
 
-ModSet load_mods(const std::string& mods_dir, const ModSettings& ms) {
+ModSet load_mods(const std::string& mods_dir, const ModSettings& ms, const std::vector<std::string>* order,
+                 const std::vector<std::vector<Found>>* files) {
     ModSet set;
-    std::vector<std::string> applied = mod_order(mods_dir, ms);   // winner last
+    std::vector<std::string> applied = order ? *order : mod_order(mods_dir, ms);   // winner last
     std::set<std::string> installed;
     for (auto& m : applied) installed.insert(lower(m));
 
     std::vector<Doc> docs;
-    for (auto& m : applied) {
+    for (size_t i = 0; i < applied.size(); i++) {
+        const std::string& m = applied[i];
         std::string dir = mods_dir + "\\" + m;
+        const std::vector<Found> found = files ? (*files)[i] : scan_files(dir + "\\uixl", "", true);
         // the runtime's chain strings separate hooks with ';' (hooks.cpp): such a name would lose its hooks quietly
         if (m.find(';') != std::string::npos) {
-            if (!scan_files(dir + "\\uixl", "", true).empty())
+            if (!found.empty())
                 set.errors.push_back(m + ": a mod folder with ';' in its name cannot have UIXL files; rename the folder");
             continue;
         }
-        for (auto& f : scan_files(dir + "\\uixl", "", true)) {
+        for (auto& f : found) {
             std::string l = lower(f.path);
             if (!ends_with(l, ".yaml") && !ends_with(l, ".yml")) continue;
             std::string rel = rel_path(f.path, dir);

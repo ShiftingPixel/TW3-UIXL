@@ -3,7 +3,7 @@ swf:
   hud:
     class:
       red.game.witcher3.hud.Hud:
-        configUI: !replace mods.uixltestb.TestB.afterHudConfig
+        configUI: !replace mods.hookb.HookB.afterHudConfig
       # in about 30 files: a warning, only hud's copy is hooked
       red.game.witcher3.hud.modules.HudModuleBase:
-        configUI: !after mods.uixltestb.TestB.afterHudConfig
+        configUI: !after mods.hookb.HookB.afterHudConfig

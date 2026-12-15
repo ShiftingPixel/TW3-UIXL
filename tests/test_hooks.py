@@ -1,4 +1,4 @@
-"""Hooks into a UI file: uixl-cli patch on the game's hud.redswf with the game test's two mods.
+"""Hooks into a UI file: uixl-cli patch on the game's hud.redswf with the two mods of tests/mods.
 
 Checks the written file: it reads back, the trampolines are as hooks.cpp describes (old name with the old attributes
 and signature, the original renamed into a private namespace without override, the chain in load order), the blocks
@@ -12,10 +12,22 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
-sys.path.insert(0, os.path.join(HERE, "game"))
+sys.path.insert(0, HERE)
 from tools import abcfile as A, paths  # noqa: E402
-import build_game_test as G  # noqa: E402
+import hookmods as G  # noqa: E402
 import test_redswf  # noqa: E402
+
+HUD = "red.game.witcher3.hud."
+HOOKS = [   # in load order: A's hooks first
+    (HUD + "Hud.configUI", "after", G.A, "mods.hooka.HookA.afterHudConfig"),
+    (HUD + "HudModuleManager.FindModuleByName", "wrap", G.A, "mods.hooka.HookA.wrapFind"),
+    (HUD + "modules.HudModuleBase.configUI", "after", G.A, "mods.hooka.HookA.afterModuleConfig"),
+    (HUD + "Hud.configUI", "before", G.B, "mods.hookb.HookB.beforeHudConfig"),
+    (HUD + "Hud.configUI", "after", G.B, "mods.hookb.HookB.afterHudConfig"),
+    (HUD + "Hud.configUI", "after", G.B, "mods.hookb.HookB.doesNotExist"),
+    (HUD + "HudModuleManager.FindModuleByName", "wrap", G.B, "mods.hookb.HookB.wrapFind"),
+    (HUD + "HudModuleManager.FindModuleByFilename", "wrap", G.B, "mods.hookb.HookB.wrapFindFile"),
+]
 
 
 def doabc_blocks(redswf: bytes) -> list[tuple[str, bytes]]:
@@ -49,7 +61,7 @@ def doabc_blocks(redswf: bytes) -> list[tuple[str, bytes]]:
 def patch(base: str, out: str, hooks, mods) -> subprocess.CompletedProcess:
     args = [paths.CLI, "patch", base, out]
     for m in mods:
-        args += ["--mod", m, os.path.join(HERE, "game", m + ".abc")]
+        args += ["--mod", m, G.abc(m)]
     for target, kind, mod, fn in hooks:
         args += ["--hook", f"{target}={kind}:{mod}:{fn}"]
     return subprocess.run(args, capture_output=True, text=True)
@@ -63,12 +75,12 @@ def trait(a: A.Abc, cls: str, name: str) -> A.Trait | None:
 def run() -> list[str]:
     if not paths.GAME:
         return ["the game was not found"]
-    p: list[str] = []
+    p: list[str] = G.check()
     work = os.path.join(paths.WORK, "hooks")
     os.makedirs(work, exist_ok=True)
     base = test_redswf.extract_sample()
     out = os.path.join(work, "hud.redswf")
-    r = patch(base, out, G.HOOKS, [G.A, G.B])
+    r = patch(base, out, HOOKS, [G.A, G.B])
     if not os.path.isfile(out) or "8 hooks, 2 mods" not in r.stdout:
         return [f"patch failed: {r.stdout}{r.stderr}"]
     with open(out, "rb") as f:
@@ -94,9 +106,9 @@ def run() -> list[str]:
         if o.attrs & A.ATTR_OVERRIDE or game.namespaces[game.multinames[o.name].ns][0] != A.PRIVATE_NS or o.slot_id:
             p.append("the renamed original is not private, without override and disp_id 0")
         code = game.body_of(t.index).code
-        chain = G.HOOKS[0][0] + ";a|modUIXLTestA|mods.uixltesta.TestA.afterHudConfig;b|modUIXLTestB|" \
-                "mods.uixltestb.TestB.beforeHudConfig;a|modUIXLTestB|mods.uixltestb.TestB.afterHudConfig;" \
-                "a|modUIXLTestB|mods.uixltestb.TestB.doesNotExist"
+        chain = HOOKS[0][0] + ";a|modHookA|mods.hooka.HookA.afterHudConfig;b|modHookB|" \
+                "mods.hookb.HookB.beforeHudConfig;a|modHookB|mods.hookb.HookB.afterHudConfig;" \
+                "a|modHookB|mods.hookb.HookB.doesNotExist"
         if chain not in game.strings:
             p.append("the chain of Hud.configUI is not as expected (load order)")
         if not code.endswith(bytes([0x47])):
@@ -120,42 +132,42 @@ def run() -> list[str]:
 
     # error cases: each is an error for its hook; the others still go in
     cases = [
-        ("missing class", [(H + "Nope.configUI", "after", G.A, "mods.uixltesta.TestA.afterHudConfig")], "class red.game.witcher3.hud.Nope not found"),
-        ("missing method", [(H + "Hud.nope", "after", G.A, "mods.uixltesta.TestA.afterHudConfig")], "has no method nope"),
-        ("getter", [(H + "Hud.hudName", "after", G.A, "mods.uixltesta.TestA.afterHudConfig")], "is not a method"),
+        ("missing class", [(H + "Nope.configUI", "after", G.A, "mods.hooka.HookA.afterHudConfig")], "class red.game.witcher3.hud.Nope not found"),
+        ("missing method", [(H + "Hud.nope", "after", G.A, "mods.hooka.HookA.afterHudConfig")], "has no method nope"),
+        ("getter", [(H + "Hud.hudName", "after", G.A, "mods.hooka.HookA.afterHudConfig")], "is not a method"),
     ]
     for what, hooks, text in cases:
-        r = patch(base, os.path.join(work, "bad.redswf"), hooks + [G.HOOKS[0]], [G.A])
+        r = patch(base, os.path.join(work, "bad.redswf"), hooks + [HOOKS[0]], [G.A])
         if text not in r.stdout or r.returncode != 1:
             p.append(f"{what}: expected error {text!r}, got {r.stdout.strip()}")
     r = patch(base, os.path.join(work, "bad.redswf"),
               [(H + "Hud.configUI", "replace", G.A, "x.Y.a"), (H + "Hud.configUI", "replace", G.B, "x.Y.b")], [G.A, G.B])
     if "conflict" not in r.stdout:
         p.append(f"two replace: expected a conflict note, got {r.stdout.strip()}")
-    r = patch(out, os.path.join(work, "bad.redswf"), [G.HOOKS[0]], [G.A])
+    r = patch(out, os.path.join(work, "bad.redswf"), [HOOKS[0]], [G.A])
     if "runtime already" not in r.stdout:
         p.append(f"patching a patched file: expected an error, got {r.stdout.strip()}")
-    r = patch(base, os.path.join(work, "bad.redswf"), [G.HOOKS[0]], [G.A, G.A])
-    if "defined by modUIXLTestA too" not in r.stdout:
+    r = patch(base, os.path.join(work, "bad.redswf"), [HOOKS[0]], [G.A, G.A])
+    if "defined by modHookA too" not in r.stdout:
         p.append(f"the same class from two mods: expected an error, got {r.stdout.strip()}")
 
     # !add and uixl.Access: a new public method with ...rest; accessors on the hooked class and its bases
     added = os.path.join(work, "added.redswf")
-    r = patch(base, added, [(H + "Hud.uixlTestPing", "add", G.A, "mods.uixltesta.TestA.afterHudConfig"),
+    r = patch(base, added, [(H + "Hud.uixlTestPing", "add", G.A, "mods.hooka.HookA.afterHudConfig"),
                             (H + "modules.HudModuleBase.", "access", G.A, ""),
                             # other members of game classes: a getter, constructors (code inserted before each return)
-                            (H + "Hud.get hudName", "wrap", G.A, "mods.uixltesta.TestA.afterHudConfig"),
-                            (H + "Hud.constructor", "after", G.A, "mods.uixltesta.TestA.afterHudConfig"),
-                            (H + "HudModuleManager.constructor", "after", G.A, "mods.uixltesta.TestA.afterHudConfig"),
-                            (H + "modules.HudModuleBase.constructor", "after", G.A, "mods.uixltesta.TestA.afterHudConfig"),
+                            (H + "Hud.get hudName", "wrap", G.A, "mods.hooka.HookA.afterHudConfig"),
+                            (H + "Hud.constructor", "after", G.A, "mods.hooka.HookA.afterHudConfig"),
+                            (H + "HudModuleManager.constructor", "after", G.A, "mods.hooka.HookA.afterHudConfig"),
+                            (H + "modules.HudModuleBase.constructor", "after", G.A, "mods.hooka.HookA.afterHudConfig"),
                             # !override of inherited methods (protected from CoreComponent, public from
                             # CoreHud), places inside Hud.configUI: a call, a constant, a read, a write
-                            (H + "Hud.override onCoreInit", "after", G.A, "mods.uixltesta.TestA.afterHudConfig"),
-                            (H + "Hud.override toString", "wrap", G.A, "mods.uixltesta.TestA.afterHudConfig"),
-                            (H + "Hud.configUI call dispatchEvent", "before", G.A, "mods.uixltesta.TestA.afterHudConfig"),
+                            (H + "Hud.override onCoreInit", "after", G.A, "mods.hooka.HookA.afterHudConfig"),
+                            (H + "Hud.override toString", "wrap", G.A, "mods.hooka.HookA.afterHudConfig"),
+                            (H + "Hud.configUI call dispatchEvent", "before", G.A, "mods.hooka.HookA.afterHudConfig"),
                             (H + "Hud.configUI const 'OnConfigUI'", "set", G.A, "'OnConfigUI2'"),
-                            (H + "Hud.configUI read CALL", "filter", G.A, "mods.uixltesta.TestA.afterHudConfig"),
-                            (H + "Hud.configUI write enableHoldEmulation", "filter", G.A, "mods.uixltesta.TestA.afterHudConfig")],
+                            (H + "Hud.configUI read CALL", "filter", G.A, "mods.hooka.HookA.afterHudConfig"),
+                            (H + "Hud.configUI write enableHoldEmulation", "filter", G.A, "mods.hooka.HookA.afterHudConfig")],
               [G.A])
     if r.returncode:
         p.append(f"patch with !add and access: {r.stdout}{r.stderr}")
@@ -185,7 +197,7 @@ def run() -> list[str]:
             if not trait(g2, cls, "uixl$get$" + key) or not trait(g2, cls, "uixl$set$" + key):
                 p.append(f"uixl.Access: no accessors on {cls}")
         r = patch(base, os.path.join(work, "bad.redswf"),
-                  [(H + "Hud.configUI", "add", G.A, "mods.uixltesta.TestA.afterHudConfig")], [G.A])
+                  [(H + "Hud.configUI", "add", G.A, "mods.hooka.HookA.afterHudConfig")], [G.A])
         if "already" not in r.stdout:
             p.append(f"!add on an existing method: expected an error, got {r.stdout.strip()}")
         if paths.FFDEC and os.path.isfile(paths.FFDEC):

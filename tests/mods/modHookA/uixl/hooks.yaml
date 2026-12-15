@@ -1,0 +1,10 @@
+$code: hooka.swf
+swf:
+  hud:
+    access: [red.game.witcher3.hud.HudModuleManager]
+    class:
+      red.game.witcher3.hud.Hud:
+        configUI: !after mods.hooka.HookA.afterHudConfig
+        hookaPing: !add mods.hooka.HookA.ping
+      red.game.witcher3.hud.HudModuleManager:
+        FindModuleByName: !after mods.hooka.HookA.afterFind

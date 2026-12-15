@@ -339,11 +339,15 @@ struct UiFile {
     std::vector<UiSource> sources;   // winner first, the game's copy last
     std::string name() const;        // file name without extension: "hud"
 };
+struct Found { std::string path; uintmax_t size = 0; long long time = 0; };   // a file of scan_files
 struct UiIndex {
     std::map<std::string, UiFile> files;   // lower-case depot path
     std::vector<std::string> mods;         // mod folders in load order, winner first
     // game: the game folder; mods_dir: "" = none; settings: mods.settings or ""
     void load(const std::string& game, const std::string& mods_dir, const std::string& settings);
+    // the same from bundles already listed: the mods' in load order, winner last; the game's and the DLCs'. Their
+    // tables are read in threads
+    void load(const std::vector<std::pair<std::string, std::vector<Found>>>& of_mods, std::vector<Found> of_game, unsigned threads);
     // by depot path, file name ("hud", "hud.redswf") or a unique end of the depot path
     const UiFile* find(const std::string& name, std::string& error) const;
 };
@@ -432,7 +436,6 @@ std::string ini_value(const std::string& file, const std::string& section, const
 
 #define OUTPUT_MOD "mod00000_UIXL"
 
-struct Found { std::string path; uintmax_t size = 0; long long time = 0; };
 std::vector<std::string> list_dirs(const std::string& dir);
 std::vector<Found> scan_files(const std::string& dir, const char* ext, bool recursive);
 
@@ -448,6 +451,10 @@ const ModSettings::Entry* settings_of(const std::string& mod, const ModSettings&
 bool is_mod_folder(const std::string& name);
 // A mod's content\*.bundle; none without content\metadata.store, as the game ignores them then.
 std::vector<Found> mod_bundles(const std::string& mod_dir);
+std::string output_stamp(const std::string& out_mod);   // the files of its content folder, for the stamp
+// the bundles and the texts (.w3strings) directly in the mod's content folder
+struct ModContent { std::vector<Found> bundles, texts; };
+ModContent mod_content(const std::string& mod_dir);
 // Whether mod a loads before mod b (so a's files win), by the game's rules.
 bool loads_before(const std::string& a, const std::string& b, const ModSettings& ms);
 // Whether the winner among mods that ship one file is unknown (a section without a valid Priority among them).
@@ -488,7 +495,9 @@ struct ModSet {
     std::vector<std::string> incompatible;   // "<mod>|<other mod>": $incompatible that hit, for the notice in the game
 };
 bool read_mod_swf(const Bytes& data, ModSwf& out, std::string& error);
-ModSet load_mods(const std::string& mods_dir, const ModSettings& ms);
+// order (mod_order) and files (each mod's uixl folder, in that order): when they are known already
+ModSet load_mods(const std::string& mods_dir, const ModSettings& ms, const std::vector<std::string>* order = nullptr,
+                 const std::vector<std::vector<Found>>* files = nullptr);
 
 // ----- build -----
 // build.cpp: the build at game start

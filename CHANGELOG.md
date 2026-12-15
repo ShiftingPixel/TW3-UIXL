@@ -1,11 +1,32 @@
 # Changelog
 
-## 1.0.2 (unreleased)
+## 1.1.0
 
-- The code that finds the game folder, `local_paths.json`, Documents and `UIXL.ini` is now shared with ItemXL (`folders.cpp`), as are the Python helpers for paths and the game update check
-- `tools\paths.py` finds the game the way `uixl-cli` does: by `content\content0`, and under all three GOG IDs
-- `tests\run_all.py` also runs when only `uixl-cli.exe` is built (`build.bat cli`)
-- A GitHub release of an older version is built with the current build files, so any version can still get its release
+- UIXL now needs TW3SE 1.2.0 or newer
+- The runtime (the `uixl.*` classes mods use) is now version 2, with the following new functions and improvements:
+- `uixl.TextEntry` lets the player type into a text field of a menu, with the player's keyboard layout, a caret, selection, copy and paste
+- `uixl.Focus.join` connects one of the game's lists (inventory, skills) with a mod's own buttons: at the edge of the list, the arrow goes on to the buttons, and back to the list from there
+- `uixl.Place.follow` keeps an element next to one of the game's, also when that one moves, changes its size, appears or disappears
+- `uixl.Pixel.keep` draws an element again when its size on the screen changes, for example after a change of the resolution. `uixl.Control` does so by itself
+- `uixl.Input.isPad` tells whether the player uses the gamepad, and `uixl.Input.onDevice` calls a function when that changes
+- `uixl.Focus.onEnter` is called when a group of buttons gets the focus, for example to play a sound or to begin with another button
+- `uixl.Place` can also place an element next to several of the game's at once, for example above all tabs of a menu
+- `uixl.style.Game.textLike` embeds a game font given by name (`$NormalFont`), so `embedFonts` no longer has to be set
+- `uixl.Text.loc` gets a text in the game's language
+- Fixed blurry lines of `uixl.Pixel` on screens that are not 1920 pixels wide. A line of 1 pixel is now 1 pixel of the screen at every resolution, so it is thinner than before on larger screens. For a line that grows with the resolution, give its thickness in units with `lineX` and `lineY`.
+- Fixed darker spots at the corners of `uixl.Pixel.frame` and `frameXY` on elements that are not on whole screen pixels
+- `uixl.Pixel` and `uixl.Place` also work with rotated elements, and `uixl.Place` can leave out what a mask hides (`masked`)
+- Fixed the position `uixl.Place` gives an element that draws something itself and has a hidden child
+- `uixl.style.Game` now matches the game's UI files: `slot` and `slotDraw` have the lines, spacing and color of the real skill slots, no fill, and the white fading marker when hovered, focused or active. `button` uses the text color of the map's region name, and when hovered or focused the white fading marker of the map's pin category. Before, these values were not the exactly game's, so mods that use them look slightly different
+- `uixl.Focus` also takes W, A, S and D as arrows. An arrow that is held down while it leaves the buttons no longer moves on in the game's list
+- `uixl.Input.read`: `pad` is true for everything on the gamepad except the arrow keys the D-pad sends. Before, only for the left stick
+- `uixl.Access`, which reads and changes private members of the game's classes, costs much less time per call. This helps hooks that run every frame
+- The game starts faster with many mods: UIXL reads their folders and bundles only once and on several threads
+- When a file of `mod00000_UIXL` is missing, UIXL builds again at the next start. Before, it only did so when a mod had changed
+- When UIXL cannot write its output, for example because a virus scanner blocks it, the log says so. Before, it could report a build that was never written
+- An error that keeps coming, for example in a hook that runs every frame, no longer fills the log: after the first three, only the 10th, 100th, 1000th and so on are logged
+- `tools\paths.py` finds the game the same way as `uixl-cli`, and `tests\run_all.py` also runs when only the CLI is built
+- Docs: how to use the new functions (Your own elements), how UIXL works together with Script Merger and TW3SE's loose files, what to check after the first start, mods that build on other mods, more help when UIXL seems to do nothing or a script does not compile, and `uixl-cli version`
 
 ## 1.0.1
 

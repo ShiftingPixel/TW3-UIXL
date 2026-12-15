@@ -18,7 +18,8 @@
 - Each source file starts with a comment on what it does and the formats it handles; keep it current.
 - Trailing comments of a block start in one column.
 - A change to [shared code](02-architecture.md#shared-code) goes into [ItemXL](https://github.com/ShiftingPixel/TW3-ItemXL) as well, word for word.
-- The version is set only in `plugin\src\version.hpp`; the runtime's in `Hooks.VERSION`.
+- The version is set only in `plugin\src\version.hpp`; the runtime's in `Hooks.VERSION`,
+  raised by one in a release that changes what mods can use of the runtime.
 
 ## The runtime
 

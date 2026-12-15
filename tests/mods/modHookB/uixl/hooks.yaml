@@ -1,0 +1,7 @@
+$requires: [modHookA]
+$code: hookb.swf
+swf:
+  hud:
+    class:
+      red.game.witcher3.hud.Hud:
+        configUI: !after mods.hookb.HookB.afterHudConfig

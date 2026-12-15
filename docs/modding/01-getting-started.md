@@ -7,7 +7,7 @@ the game's UI files.
 ## What you need
 
 - The Witcher 3 Remastered, game version 5.0 or later
-- [TW3SE](https://www.nexusmods.com/witcher3/mods/13837), The Witcher 3 Script Extender
+- [TW3SE](https://www.nexusmods.com/witcher3/mods/13837), The Witcher 3 Script Extender, 1.2.0 or newer
 - `UIXL.dll` in `<game>\bin\x64_dx12\tw3se\plugins\`
 - [`uixl-cli.exe`](11-cli.md): to look up the game's UI code, start a hook, compile and check a mod. Download it
   from GitHub, see [Getting the CLI](#getting-the-cli)
