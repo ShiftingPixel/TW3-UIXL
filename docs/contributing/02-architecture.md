@@ -39,8 +39,8 @@ stamp ─▶ mods ─▶ index of the UI files ─▶ classes ─▶ checks ─�
    the `.redswf` (`redswf.cpp`).
 7. **Write.** Into `<output>.tmp` first, then file by file moved into `mod00000_UIXL` (`pack.cpp`: `blob0.bundle`,
    `metadata.store`), with the report, the stamp, the fingerprints and `uixl.ws` (`script.cpp`). A file that cannot
-   be moved is copied. Stale files of older builds are removed only after that succeeded. With no hook at all the
-   output has no content.
+   be moved is copied. If a file of the output is locked, none is replaced (`move_output`). Stale files of older
+   builds are removed only after that succeeded. With no hook at all the output has no content.
 
 The UI files are independent of each other, so steps 4 to 6 read, check and patch them on several threads
 (`parallel_for` in `util.cpp`, one per logical processor). Each thread fills only its own file's slot, and the results are taken in
@@ -85,6 +85,9 @@ Messages of the runtime (`uixl.Log`) go to WitcherScript as the event `OnUixlLog
 `uixl.ws`, written by every build, catches that event on the HUD, its modules, menus and popups and writes the text
 to the TW3SE log through the native `UIXL_Log` of the plugin. It also takes `OnUixlCapture` of `uixl.Input.capture`:
 while a capture runs, the menus' `OnInputHandled`, the common menu's hotkeys and the menu's navigation are off.
+The glossary's menus are in a second frame with keys of its own (`panel_glossary_main`): when a mod
+captures, the build adds a hook of UIXL's own there (`uixl.Input.frame`), which consumes the frame's keys while
+`uixl.ws` has text in its field `uixlCapture`.
 `OnUixlText` and `OnUixlKeyboard` serve `uixl.TextEntry`: the plugin's native `UIXL_Typing` reads the keyboard through a
 message hook while an entry runs, and the answers go into a text field of the runtime.
 `OnUixlScreen` asks for the screen's resolution (`uixl.Pixel`): the answer is the position of a child the runtime adds
@@ -126,7 +129,7 @@ These files are shared by ItemXL and UIXL:
 | `cr2w.cpp` | the CR2W resource format |
 | `pack.cpp` | writing a bundle with its `metadata.store` |
 | `modlist.cpp` | the mod folders and the load order as the game reads them |
-| `folders.cpp` | the game folder, `local_paths.json`, Documents, `.ini` files |
+| `folders.cpp` | the game folder, `local_paths.json`, Documents, `.ini` files, the finished build into the output |
 | `tools/local_paths.py` | `local_paths.json` and finding the game, for the tests and tools |
 | `tests/gamecheck.py` | the game's version and script declarations, comparing with `tests/game_baseline.txt` |
 

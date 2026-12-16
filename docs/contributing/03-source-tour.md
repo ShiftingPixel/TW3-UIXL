@@ -20,7 +20,7 @@ handles, and every runtime class with a comment on how a mod uses it.
 | `build.cpp` | `build()`: stamp, mods, index, classes, checks (`suggest` for "did you mean"), hooks per file, report, output |
 | `mods.cpp` | `load_mods`: the mods' YAML documents, `$requires`, `$incompatible`, `$if`, `$after`, the hooks they name; `read_mod_swf` reads a mod's `.swf` (its code and its symbols) |
 | `modlist.cpp` | mod folders, load order from `mods.settings`, the build stamp |
-| `folders.cpp` | the game folder (`find_game`, `game_of_process`), `local_path` (`local_paths.json`), `module_folder`, `documents_folder`, `ini_value` |
+| `folders.cpp` | the game folder (`find_game`, `game_of_process`), `local_path` (`local_paths.json`), `module_folder`, `documents_folder`, `ini_value`, `move_output` (the finished build into the output folder) |
 | `browse.cpp` | `UiIndex`: which copy of each UI file the game reads (the game's or a mod's bundle); `ui_read_abcs` |
 | `typing.cpp` | what the player types during a text entry, by a message hook (`uixl.TextEntry`); only in the plugin |
 | `script.cpp` | the generated `uixl.ws`: the runtime's log messages, the menu's keys blocked while `Input.capture` runs, the notice after loading a save (with the mods `$incompatible` left out) |

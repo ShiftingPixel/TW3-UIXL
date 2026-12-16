@@ -8,8 +8,9 @@ Start with the [report](10-report-and-console.md): most problems are named there
 - Is `UIXL.dll` in `<game>\bin\x64_dx12\tw3se\plugins\` and TW3SE installed? The TW3SE log lists loaded plugins.
 - If nothing changed, UIXL keeps the last output on purpose. To force a build, delete the folder
   `Mods\mod00000_UIXL` and start the game.
-- Does the TW3SE log say `cannot write ...`? UIXL could not write its output: the game folder has no write rights, or a
-  program blocks it (a virus scanner, Windows' controlled folder access).
+- Does the TW3SE log say `cannot write ...`? UIXL could not write its output: the game folder has no write rights, the
+  disk is full, or a program blocks it (a virus scanner, Windows' controlled folder access). The game then starts with
+  the last good output. The log says so if it had to be turned off instead.
 
 ## My YAML file is not in the report
 

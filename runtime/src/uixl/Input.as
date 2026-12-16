@@ -5,6 +5,7 @@ package uixl
 	import flash.events.Event;
 	import flash.events.MouseEvent;
 	import flash.events.EventPhase;
+	import flash.text.TextField;
 	import flash.utils.getDefinitionByName;
 
 	/**
@@ -75,7 +76,7 @@ package uixl
 		 * fn(event) for every input event of this UI file before anything of it sees it (on CLIK's InputDelegate): for
 		 * text entry. Consume what you take. The menu's frame (panel_common) gets the keys through a delegate of its own;
 		 * so capture() sends OnUixlCapture to the menu's script, and uixl.ws turns off the menus' OnInputHandled, the
-		 * frame's hotkeys and the navigation meanwhile (until the menu closes at the latest).
+		 * frame's hotkeys and the navigation meanwhile (until the menu closes at the latest). The glossary's frame: see frame().
 		 *
 		 * Returns stop(now:Boolean = false): stop() waits for the release of the keys pressed during the capture, as the
 		 * game acts on a release (Escape would close the menu), consuming everything meanwhile without calling fn;
@@ -113,6 +114,31 @@ package uixl
 				ending = true;
 				if (now || count <= 0) finish();
 			};
+		}
+
+		/**
+		 * UIXL's own hook (build.cpp) after configUI of the glossary's frame, a UI file around the glossary's menus with
+		 * keys of its own: LT and RT change the tab, B and Escape close it. uixl.ws writes into the frame's field "uixlCapture"
+		 * while a menu in it captures; the frame's input is consumed then, and so is the release of a key pressed then.
+		 */
+		public static function frame(self:Object):void
+		{
+			var type:String = eventType();
+			var delegate:Object = (def("scaleform.clik.managers.InputDelegate") as Object).getInstance();
+			var flag:TextField = new TextField();
+			flag.name = "uixlCapture";
+			flag.visible = false;
+			self.addChild(flag);
+			var held:Object = {};
+			delegate.addEventListener(type, function(e:Event):void {
+				var i:Object = read(e);
+				var key:String = i.pad + ":" + i.code;
+				var on:Boolean = flag.text != "";
+				if (!on && !held[key]) return;
+				if (i.up) delete held[key];
+				else held[key] = true;
+				consume(e);
+			}, false, 5000, false);
 		}
 
 		/**

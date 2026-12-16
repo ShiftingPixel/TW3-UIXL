@@ -427,6 +427,10 @@ std::string game_of_process();                 // <game> of <game>\bin\x64_dx12\
 std::string local_path(const std::string& name);
 std::string module_folder();                   // the folder of the .dll or .exe this code is in
 std::string documents_folder();
+// The finished build from the stage folder into the output folder. False: the output was not replaced, or turned off.
+// message (also set when only a file next to the output's folders failed): for the log. keep: a file never removed
+bool move_output(const std::string& stage, const std::string& out_mod, const std::string& stamp_name,
+                 const std::string& keep, std::string& message);
 // A key of an .ini file, read as a plain file (GetPrivateProfileString does not see it through MO2's
 // virtual file system, plain reads do); def without the file, the section or the key.
 std::string ini_value(const std::string& file, const std::string& section, const std::string& key,
@@ -481,6 +485,7 @@ struct ModSwf {
     std::vector<Bytes> abcs;               // its DoABC blocks
     std::vector<SwfTag> graphics;          // its definitions and symbols
     double fps = 0;                        // its frame rate
+    bool captures = false;                 // its code names uixl.TextEntry or calls uixl.Input.capture
 };
 struct ModHook {
     std::string swf;                       // file name ("hud") or "*"

@@ -660,6 +660,23 @@ package rtest
 			got.length = 0;
 			press(13, InputValue.KEY_UP);
 			check("Input.capture stop(true) ends at once", got.length == 1 && told.join() == "true,false,true,false", got.join(", ") + " / " + told.join());
+			// Input.frame: the glossary's frame, whose field the script sets while a menu in it captures
+			var frame:Sprite = new Sprite();
+			Input.frame(frame);
+			var flag:TextField = frame.getChildByName("uixlCapture") as TextField;
+			got.length = 0;
+			press(137, InputValue.KEY_DOWN);
+			press(137, InputValue.KEY_UP);
+			check("Input.frame leaves the keys without a capture", got.length == 2, got.join(", "));
+			got.length = 0;
+			flag.text = "1";
+			press(137, InputValue.KEY_DOWN);
+			flag.text = "";
+			press(137, InputValue.KEY_HOLD);
+			press(137, InputValue.KEY_UP);
+			check("Input.frame consumes while captured, with the release", got.length == 0, got.join(", "));
+			press(137, InputValue.KEY_DOWN);
+			check("Input.frame ends", got.length == 1, got.join(", "));
 			delegate.removeEventListener(InputEvent.INPUT, gameFn);
 			st.removeEventListener(GameEvent.CALL, onCall);
 		}

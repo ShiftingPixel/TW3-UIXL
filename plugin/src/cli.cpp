@@ -108,7 +108,7 @@ static int cmd_unpack(const std::vector<std::string>& a) {
     RedSwf r;
     SwfFile s;
     std::error_code ec;
-    if (!std::filesystem::exists(std::filesystem::u8path(in), ec)) {
+    if (!std::filesystem::is_regular_file(std::filesystem::u8path(in), ec)) {   // a folder may have the name of a UI file
         UiIndex idx;
         if (!load_index(a, idx)) return 2;
         std::string error;

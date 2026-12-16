@@ -8,6 +8,7 @@ with no hooks left the output has no content.
 import ctypes
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -41,6 +42,16 @@ def wrapped_in_game(ws: str) -> list[str]:
         elif not any(re.search(r"(event|function)\s+" + name + r"\s*\(", t) for t in hit):
             p.append(f"uixl.ws wraps {cls}.{name}: not in the file of class {cls}")
     return p
+
+
+def locked(path: str):
+    """the file open so that others can read it, but neither write nor replace it; closed with CloseHandle"""
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateFileW.restype = ctypes.c_void_p
+    h = k.CreateFileW(path, 0x80000000, 1, None, 3, 0, None)   # GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING
+    if h in (None, ctypes.c_void_p(-1).value):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return lambda: k.CloseHandle(ctypes.c_void_p(h))
 
 
 def cpu_seconds(p: subprocess.Popen) -> float:
@@ -107,6 +118,28 @@ def run() -> list[str]:
     r, _ = build(mods, out)
     if "nothing changed" not in r.stdout:
         p.append("after a missing file was built again, the next build did not keep the output")
+    # a locked file of the output: nothing is replaced, not even the files that could be
+    content = os.path.join(out, "content")
+    old = {n: os.stat(os.path.join(content, n)).st_mtime_ns for n in ("blob0.bundle", "metadata.store")}
+    free = locked(os.path.join(content, "metadata.store"))
+    r = build(mods, out, force=True)[0]
+    free()
+    if r.returncode == 0 or "Nothing was changed" not in (r.stdout + r.stderr):
+        p.append(f"a locked file of the output is no error: {(r.stdout + r.stderr)[-300:]}")
+    if old != {n: os.stat(os.path.join(content, n)).st_mtime_ns for n in old}:
+        p.append("a locked file left a mix of old and new files")
+    # a read-only file is replaced
+    os.chmod(os.path.join(content, "blob0.bundle"), stat.S_IREAD)
+    r = build(mods, out, force=True)[0]
+    if r.returncode != 0 or old["blob0.bundle"] == os.stat(os.path.join(content, "blob0.bundle")).st_mtime_ns:
+        p.append(f"a read-only file of the output was not replaced: {(r.stdout + r.stderr)[-300:]}")
+    # a locked report does not hold back the output, but the next start builds again
+    free = locked(os.path.join(out, "uixl_report.txt"))
+    r = build(mods, out, force=True)[0]
+    free()
+    if r.returncode != 0 or "cannot write 1 file" not in (r.stdout + r.stderr) or os.path.exists(os.path.join(out, "uixl.stamp")):
+        p.append(f"a locked report: {(r.stdout + r.stderr)[-300:]}")
+    build(mods, out, force=True)[0]
     # an output folder that cannot be made (a file is in its way): an error, with and without hooks
     blocked = os.path.join(work, "blocked")
     with open(blocked, "w") as f:

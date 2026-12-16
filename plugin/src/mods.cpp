@@ -89,6 +89,19 @@ bool read_mod_swf(const Bytes& data, ModSwf& out, std::string& error) {
             if (!std::isupper((unsigned char)full[dot + 1])) continue;
             if (std::find(out.uses.begin(), out.uses.end(), full) == out.uses.end()) out.uses.push_back(full);
         }
+        // what its code does (`uses` has every class of the runtime it was compiled against; code of the runtime in it
+        // is emptied when a mod is compiled)
+        for (auto& b : a.bodies) {
+            std::vector<AbcInstr> ins;
+            std::string e;
+            if (out.captures || !abc_decode(b.code, ins, e)) continue;
+            for (auto& x : ins) {
+                bool find = x.op == 0x5D || x.op == 0x5E || x.op == 0x60;        // findpropstrict, findproperty, getlex
+                bool call = x.op == 0x46 || x.op == 0x4F || x.op == 0x66;        // callproperty, callpropvoid, getproperty
+                if ((!find && !call) || x.args.empty()) continue;
+                out.captures |= a.name_of((uint32_t)x.args[0]) == (find ? "TextEntry" : "capture");
+            }
+        }
         out.abcs.push_back(std::move(d.abc));
     }
     if (out.abcs.empty()) { error = "no ActionScript 3 code (DoABC tag)"; return false; }

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.1
+
+- `uixl.TextEntry`: the key that opens the game's console can no longer open it while the player types
+- `uixl.TextEntry` and `uixl.Input.capture`: while the player types in a menu of the glossary, Escape (B on gamepad) no longer closes the glossary, and LT and RT no longer change the tab
+- `uixl-cli unpack <name>` also works when the current folder has a folder of that name
+- When a file of `mod00000_UIXL` is locked by another program, UIXL keeps the last output as a whole. Before, it could leave a mix of new and old files
+- Read-only files in `mod00000_UIXL` are replaced correctly
+- A full disk while UIXL writes its output is now noticed correctly
+
 ## 1.1.0
 
 - UIXL now needs TW3SE 1.2.0 or newer

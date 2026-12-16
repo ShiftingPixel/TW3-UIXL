@@ -145,7 +145,9 @@ def run() -> tuple[list[str], str]:
         p.append(f"compile with a package in the wrong case: {r.stdout}{r.stderr}")
 
     # unpack by name: the UI file as the game reads it, for FFDec (docs/modding/01-getting-started.md)
-    r = cli("unpack", "hud", os.path.join(work, "hud.swf"))
+    # (a folder of that name in the current folder is not the file)
+    os.makedirs(os.path.join(work, "hud"), exist_ok=True)
+    r = subprocess.run([paths.CLI, "unpack", "hud", os.path.join(work, "hud.swf")], capture_output=True, text=True, cwd=work)
     if r.returncode or not os.path.isfile(os.path.join(work, "hud.swf")):
         p.append(f"unpack hud: {r.stdout}{r.stderr}")
 

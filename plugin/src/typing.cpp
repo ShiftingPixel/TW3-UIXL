@@ -1,7 +1,9 @@
 // Text entry (uixl.TextEntry): Flash only gets key codes of a US keyboard, and the game's window is an ANSI window, so
 // its WM_CHAR has no character outside the system's code page. While a text entry runs, a message hook on the window's
 // thread asks the keyboard layout for the character of every key (ToUnicodeEx): umlauts, AltGr, dead keys, Caps Lock
-// and key repeat are right on every layout. The hook only reads; the game gets its messages as before.
+// and key repeat are right on every layout. The hook only reads; the game gets its messages as before, except for the
+// console's key (VK_OEM_3), which would open the console in the middle of a word. The game takes its keys from raw
+// input (WM_INPUT; its window ignores WM_KEYDOWN), so that message of the key is held back.
 //
 // Flash reads the keys once per frame ("read"), in order, as one text. Keys that are not characters are in it as
 // U+E000 + virtual key code, + 0x100 with Shift, + 0x200 with Ctrl. Ctrl+V comes as the clipboard's text itself.
@@ -25,6 +27,7 @@ constexpr ULONGLONG GIVE_UP_MS = 5000;  // nobody reads any more (a menu that wa
 HHOOK g_hook = nullptr;
 std::wstring g_typed;
 ULONGLONG g_read_at = 0;
+bool g_console_down = false;             // the game did not get the press of the console's key: nor its release
 
 std::string to_utf8(const std::wstring& w) {
     int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), (int)w.size(), nullptr, 0, nullptr, nullptr);
@@ -111,12 +114,30 @@ void key(const MSG& m) {
     if (n > 0) add_text(out, n);
 }
 
+// WM_INPUT of the console's key: true when the game must not get it
+bool console_raw(const MSG& m) {
+    RAWINPUT in;
+    UINT size = sizeof in;
+    UINT got = GetRawInputData(reinterpret_cast<HRAWINPUT>(m.lParam), RID_INPUT, &in, &size, sizeof(RAWINPUTHEADER));
+    if (got == 0 || got == static_cast<UINT>(-1)) return false;
+    if (in.header.dwType != RIM_TYPEKEYBOARD || in.data.keyboard.VKey != VK_OEM_3) return false;
+    bool up = (in.data.keyboard.Flags & RI_KEY_BREAK) != 0;
+    if (up && !g_console_down) return false;   // pressed before the entry: the game knows the press
+    g_console_down = !up;
+    return true;
+}
+
 LRESULT CALLBACK on_message(int code, WPARAM w, LPARAM l) {
     if (code >= 0 && w == PM_REMOVE && g_hook) {
-        const MSG& m = *reinterpret_cast<const MSG*>(l);
-        if (m.message == WM_KEYDOWN || m.message == WM_SYSKEYDOWN) {
+        MSG& m = *reinterpret_cast<MSG*>(l);
+        bool down = m.message == WM_KEYDOWN || m.message == WM_SYSKEYDOWN;
+        if (down || m.message == WM_INPUT) {
             if (GetTickCount64() - g_read_at > GIVE_UP_MS) typing_stop();
-            else key(m);
+            else if (down) key(m);
+            else if (console_raw(m)) {
+                DefWindowProcA(m.hwnd, m.message, m.wParam, m.lParam);   // frees the input, as the game's window would
+                m.message = WM_NULL;
+            }
         }
     }
     return CallNextHookEx(nullptr, code, w, l);
@@ -137,6 +158,7 @@ void typing_stop() {
     if (g_hook) UnhookWindowsHookEx(g_hook);
     g_hook = nullptr;
     g_typed.clear();
+    g_console_down = false;
 }
 
 std::string typing_command(const std::string& command) {

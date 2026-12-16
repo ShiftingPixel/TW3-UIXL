@@ -424,6 +424,7 @@ bool patch_ui_file(const Bytes& redswf, const std::vector<HookSpec>& hooks, cons
     // trampolines: hooks grouped by class and method, in the order given (the load order)
     std::vector<std::pair<std::string, std::string>> targets;
     auto mod_used = [&](const std::string& mod) {
+        if (mod == "UIXL") return true;   // its own hook (build.cpp): the function is in the runtime
         for (auto* m : used) if (m->mod == mod) return true;
         return false;
     };

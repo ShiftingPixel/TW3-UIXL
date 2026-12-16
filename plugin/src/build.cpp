@@ -247,6 +247,15 @@ BuildResult build(const BuildOptions& opt) {
         }
         res.laps += "(" + std::to_string(read_now) + " of " + std::to_string(idx.files.size()) + " files read) ";
         lap("classes");
+        // UIXL's own hook: the glossary's frame leaves the keys alone while a menu in it captures them (uixl.Input.frame).
+        // Only when a mod captures
+        const std::string FRAME = "red.game.witcher3.menus.glossary.GlossaryMainMenu";
+        bool captures = false;
+        for (auto& c : set.code) captures |= c.captures && !failed.count(c.mod);
+        if (captures)
+            for (auto& kv : idx.files)
+                if (kv.second.name() == "panel_glossary_main" && classes_of[kv.first].count(FRAME))
+                    set.hooks.push_back({kv.second.name(), FRAME, "configUI", "after", "UIXL", "uixl.Input.frame", "UIXL"});
         std::set<std::pair<std::string, std::string>> told_elsewhere;   // (class, file)
         // every hook is checked, also those of a mod that already has an error: the report lists all at once
         for (size_t i = 0; i < set.hooks.size(); i++) {
@@ -723,49 +732,18 @@ BuildResult build(const BuildOptions& opt) {
     }
     if (!res.ok) {
         std::string msg = "cannot write " + stage + ": no rights to write there, or a program blocks it (a virus scanner, "
-                                        "Windows' controlled folder access)";
+                                        "Windows' controlled folder access), or the disk is full. The "
+                                        "game starts with the last good output, if there is one";
         res.report += "\nERROR: " + msg + "\n";
         log(msg);
     }
 
     if (res.ok) {
-        // file by file into the output folder (ItemXL's way): the folder keeps its place, a locked file fails alone.
-        // Each file is moved (the stage is next to the output, on the same drive: no copy of the large bundle); where
-        // that fails, it is copied
-        auto st = fs::u8path(stage), dest = fs::u8path(opt.out_mod);
-        std::vector<std::pair<fs::path, fs::path>> moves;
-        std::set<std::string> fresh;
-        std::vector<std::string> failed_files;
-        for (auto& f : fs::recursive_directory_iterator(st, sec)) {
-            if (!f.is_regular_file(sec)) continue;
-            auto rel = fs::relative(f.path(), st, sec);
-            fresh.insert(lower(rel.u8string()));
-            moves.push_back({f.path(), dest / rel});
-        }
-        for (auto& mv : moves) {   // after the listing: moving files out while iterating the folder is not safe
-            fs::create_directories(mv.second.parent_path(), sec);
-            std::error_code ce;
-            fs::rename(mv.first, mv.second, ce);   // replaces an existing file
-            if (ce) {
-                ce.clear();
-                fs::copy_file(mv.first, mv.second, fs::copy_options::overwrite_existing, ce);
-            }
-            if (ce) failed_files.push_back(fs::relative(mv.first, st, sec).u8string());
-        }
-        if (!failed_files.empty()) {
-            res.ok = false;
-            std::string msg = "cannot write " + std::to_string(failed_files.size()) + " file(s) of the output (first: " +
-                              failed_files[0] + "); is the game or a tool holding them?";
+        std::string msg;   // uixl_mo2.txt: a placeholder a mod manager may use
+        res.ok = move_output(stage, opt.out_mod, "uixl.stamp", "uixl_mo2.txt", msg);
+        if (!msg.empty()) {
             res.report += "\nERROR: " + msg + "\n";
             log(msg);
-            fs::remove(dest / "uixl.stamp", sec);   // so the next start builds again
-        } else {
-            std::vector<fs::path> stale;
-            for (auto& f : fs::recursive_directory_iterator(dest, sec))
-                if (f.is_regular_file(sec) && !fresh.count(lower(fs::relative(f.path(), dest, sec).u8string())) &&
-                    lower(f.path().filename().u8string()) != "uixl_mo2.txt")   // kept: a placeholder a mod manager may use
-                    stale.push_back(f.path());
-            for (auto& p : stale) fs::remove(p, sec);
         }
         write_file(opt.out_mod + "\\uixl_report.txt", res.report.data(), res.report.size());
     } else {

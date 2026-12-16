@@ -69,7 +69,7 @@ static void run_build(bool force) {
                           "UIXL: %d files hooked, %d hooks, %d conflicts, %d errors, %d warnings%s. Report: %s\\uixl_report.txt",
                           r.files_written, r.hooks, r.conflicts, r.errors, r.warnings, g_opt.debug ? ", debug on" : g_opt.stats ? ", stats on" : "",
                           g_opt.out_mod.c_str());
-            g_summary = r.ok ? buf : "UIXL could not write its output (see the line above); the game starts with the last good one, if there is one";
+            g_summary = r.ok ? buf : "UIXL could not write its output (see the line above)";
         }
     } catch (const std::exception& e) {
         g_summary = std::string("UIXL failed: ") + e.what();

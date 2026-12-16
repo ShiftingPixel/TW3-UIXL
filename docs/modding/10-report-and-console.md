@@ -8,7 +8,7 @@ TW3SE console. This page explains each of them, the settings for finding problem
 Every build writes `<game>\Mods\mod00000_UIXL\uixl_report.txt`. From top to bottom:
 
 ```
-UIXL 1.1.0 (runtime 2) build 2026-12-15 12:00:00  (2.56s: stamp 0.01  mods 0.00  index 0.34 ...)
+UIXL 1.1.1 (runtime 2) build 2026-12-15 12:00:00  (2.56s: stamp 0.01  mods 0.00  index 0.34 ...)
 TW3SE 1.4.8 (interface 31), game build 6b070671
 
 mods with UIXL files, chain order (winner first): modMyMod, modItemValue, modShowValue
@@ -81,7 +81,7 @@ UIXL shows these notices in the game, in English for every game language:
 `<game>\bin\x64_dx12\tw3se\tw3se.log` has UIXL's lines, all starting with `[UIXL]`:
 
 ```
-12:00:00.482 [UIXL] UIXL 1.1.0 (runtime 2), TW3SE 1.4.8 (interface 31), game build 6b070671
+12:00:00.482 [UIXL] UIXL 1.1.1 (runtime 2), TW3SE 1.4.8 (interface 31), game build 6b070671
 12:00:03.080 [UIXL] built: 55 files, 21 hooks, 0 conflicts, 0 errors, 3 warnings (2.56s: ...)
 12:01:16.072 [UIXL] [runtime] keys: before: Hud.configUI starts; ...
 ```

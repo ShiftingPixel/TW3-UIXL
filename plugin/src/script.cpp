@@ -249,7 +249,35 @@ event OnUixlCapture(on : bool)
 	}
 	theGame.UixlSetCaptures(n, this);
 	SetMenuNavigationEnabled(n == 0);
+	UixlCaptureFrame(n > 0);
 	return true;
+}
+
+// the glossary's menus are in a second frame; uixl.Input.frame put the field there and consumes the keys meanwhile
+@addMethod(CR4MenuBase)
+function UixlCaptureFrame(on : bool)
+{
+	var frame : CR4GlossaryMainMenu;
+	var field : CScriptedFlashTextField;
+
+	frame = (CR4GlossaryMainMenu)GetParentMenu();
+	if (!frame)
+	{
+		return;
+	}
+	field = frame.GetMenuFlash().GetChildFlashTextField("uixlCapture");
+	if (!field)
+	{
+		return;
+	}
+	if (on)
+	{
+		field.SetText("1");
+	}
+	else
+	{
+		field.SetText("");
+	}
 }
 
 // uixl.TextEntry: commands to UIXL.dll, which reads the keyboard, and to the game's on-screen keyboard. The answer goes
@@ -362,6 +390,10 @@ function UixlCaptureClosed(always : bool)
 {
 	if (theGame.uixlCaptures > 0 && (always || theGame.uixlCaptureMenu == this))
 	{
+		if (theGame.uixlCaptureMenu)
+		{
+			theGame.uixlCaptureMenu.UixlCaptureFrame(false);
+		}
 		theGame.UixlSetCaptures(0, NULL);
 		SetMenuNavigationEnabled(true);
 	}
