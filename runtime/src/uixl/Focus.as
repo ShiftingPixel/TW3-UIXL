@@ -2,12 +2,15 @@ package uixl
 {
 	import flash.display.DisplayObject;
 	import flash.events.Event;
+	import flash.events.MouseEvent;
 	import flash.geom.Rectangle;
+	import flash.utils.getTimer;
 
 	/**
 	 * Keyboard and gamepad for a group of controls (uixl.Control). While the group has the focus it takes the
-	 * arrows (or W, A, S, D, the left stick, the D-pad), A/Enter and B/Escape before the game (uixl.Input.listen), also at an edge it does not leave (leaveAt
-	 * false: the arrow is used up, the game does not see it); everything else passes on to the game.
+	 * arrows (or W, A, S, D, the left stick, the D-pad), A/Enter and B/Escape before the game (uixl.Input.listen),
+	 * also at an edge it does not leave (leaveAt false: the arrow is used up, the game does not see it); everything
+	 * else passes on to the game.
 	 *
 	 *   var f:Focus = new Focus([c1, c2, c3], 0);       // 0: one row; n: n columns, rows below each other
 	 *   f.onLeave = function(f:Focus, how:String):void { ... give the game its selection back ... };
@@ -16,6 +19,12 @@ package uixl
 	 * Arrows move between visible, enabled controls; past the edge the group is left with that direction (how: Input.UP,
 	 * DOWN, LEFT, RIGHT), B or Escape leave with Input.BACK. A and Enter press the focused control (click or hold, as the
 	 * mouse). When the controls leave the stage (the menu closes), the group leaves with "closed".
+	 *
+	 * A, Enter, B and Escape are the group's alone, up to their release: nothing else in the menu or its frame acts on
+	 * them, and the menu's hints for them are gone (uixl.KeyHints shows the mod's). keys adds more of them, for onKey.
+	 *
+	 * The right stick, with which the game changes between the sections of a menu, treats the group as a section (sections).
+	 * When the mouse moves onto a module of the menu or another control of the group, the group leaves with "mouse".
 	 *
 	 * Focus.join connects the group with a list of the game (inventory, skills). Where the game has no list with a
 	 * selectedIndex (the map), the mod calls enter and leave itself.
@@ -33,12 +42,30 @@ package uixl
 		public var onMove:Function;
 		/** how the group leaves at an edge; false keeps the focus at the edge in that direction */
 		public var leaveAt:Object = {up: true, down: true, left: false, right: false};
-
+		/**
+		 * {up, down, left, right}: the directions of the right stick that change the section. The stick goes back to the list
+		 * the group was entered from. In the other directions, left and right go to the menu's module there, and up and down
+		 * leave the group where leaveAt allows it. The menu keeps a direction that is not true, such as one that scrolls a
+		 * text. null: all directions in a group entered by Focus.join, else none.
+		 */
+		public var sections:Object = null;
+		/** more keys of the group: the game's names of gamepad buttons ("gamepad_X") and key codes; set it before enter */
+		public var keys:Array = [];
+		/** onKey(focus, i): one of keys was pressed or let go, i as Input.read gives it. The game does not repeat these keys */
+		public var onKey:Function;
 
 		private static const LEFT_STICK_AXIS:int = 1000;
+		private static const RELEASE_MS:int = 200;   // by then every UI file has had the release of a key
+		private static const MOUSE_MOVE:Number = 5;  // a shorter way of the mouse does not count
 
 		private var _index:int = -1;
 		private var stop:Function;
+		private var stopMouse:Function;
+		private var stopKeys:Function;  // ends the protection of the group's own keys
+		private var held:Object = {};   // own keys that are down
+		private var lastUp:int = -RELEASE_MS;
+		private var waits:Boolean;      // letGo comes again after RELEASE_MS
+		private var root:DisplayObject;
 		private var watched:DisplayObject;
 		private var cameBy:String;      // join: the direction that led into the group, and what leads back
 		private var goBack:Function;
@@ -77,6 +104,8 @@ package uixl
 			var stage:Object = stageOf();
 			if (!stage) return false;
 			stop = Input.listen(stage, onInput);
+			if (stopKeys == null) protect(stage);
+			stopMouse = watchMouse(stage);
 			watched = (items[at] as Control).sprite;
 			watched.addEventListener(Event.REMOVED_FROM_STAGE, onRemoved, false, 0, false);
 			set(at);
@@ -89,6 +118,14 @@ package uixl
 			if (stop == null) return;
 			stop();
 			stop = null;
+			stopMouse();
+			if (how == "closed")
+			{
+				waits = false;
+				held = {};
+				lastUp = getTimer() - RELEASE_MS;
+			}
+			letGo();
 			if (watched) watched.removeEventListener(Event.REMOVED_FROM_STAGE, onRemoved);
 			watched = null;
 			var c:Control = current;
@@ -124,6 +161,139 @@ package uixl
 			var c:Control = current;
 			c.focused = true;
 			c.redraw();
+			for each (var other:Control in items) if (other) other.rest();
+		}
+
+		// ----- the group's own keys -----
+		// Some parts of a menu get a key before the stage, the menu's frame in a UI file of its own, and most act on the
+		// release. So the keys are taken first here, and the hints without text take them from the frame.
+
+		private function protect(stage:Object):void
+		{
+			root = stage.getChildAt(0);
+			var hints:Array = [{nav: Input.PRESS}, {nav: Input.BACK}];
+			for each (var k:Object in keys) hints.push(k is String ? {pad: k} : {key: k});
+			var hide:Function = KeyHints.show(root, hints);
+			var end:Function = Input.first(onFirst);
+			stopKeys = function():void
+			{
+				hide();
+				end();
+			};
+		}
+
+		// A key belongs to whoever saw it pressed, up to its release
+		private function onFirst(event:Object):void
+		{
+			var i:Object = Input.read(event);
+			var key:String = i.pad + ":" + i.code;
+			if (i.down && !active) held = {};   // what is left there was let go in a popup, which has taken the release
+			if (i.down && active && !Input.capturing && (i.nav == Input.PRESS || i.nav == Input.BACK || extra(i) || steers(i.stick)))
+				held[key] = true;
+			if (!held[key])
+			{
+				letGo();
+				return;
+			}
+			if (i.up)
+			{
+				delete held[key];
+				lastUp = getTimer();
+			}
+			if (active) onInput(event);
+			Input.consume(event);
+			if (i.up) letGo();
+		}
+
+		// Once the group is left and none of its keys is down any more, the menu gets them back, after RELEASE_MS
+		private function letGo():void
+		{
+			if (active || waits || stopKeys == null) return;
+			for (var key:String in held) return;
+			var wait:int = RELEASE_MS - (getTimer() - lastUp);
+			if (wait > 0)
+			{
+				waits = true;
+				Frame.after(root, wait, function():void
+				{
+					waits = false;
+					letGo();
+				});
+				return;
+			}
+			stopKeys();
+			stopKeys = null;
+		}
+
+		// ----- the menu's sections and the mouse -----
+
+		private function steers(way:String):Boolean
+		{
+			return way != null && (sections ? sections[way] == true : cameBy != null);
+		}
+
+		private function section(way:String):void
+		{
+			var menu:Object = root;
+			var back:Boolean = way == opposite(cameBy);
+			var beside:Boolean = !back && (way == Input.LEFT || way == Input.RIGHT);
+			if (beside ? !("currentModuleIdx" in menu) : !back && (!leaveAt[way] || way == cameBy)) return;
+			leave(way);
+			if (beside) menu.currentModuleIdx += way == Input.LEFT ? -1 : 1;   // the menu keeps it in its range
+		}
+
+		private static function opposite(way:String):String
+		{
+			if (way == Input.LEFT) return Input.RIGHT;
+			if (way == Input.RIGHT) return Input.LEFT;
+			if (way == Input.UP) return Input.DOWN;
+			return way == Input.DOWN ? Input.UP : null;
+		}
+
+		// The menu marks what the mouse is on: with the group's focus, two things would look selected
+		private function watchMouse(stage:Object):Function
+		{
+			var x:Number = stage.mouseX;
+			var y:Number = stage.mouseY;
+			var over:Object = null;
+			var ended:Boolean = false;
+			var check:Function = function():void
+			{
+				var at:Object = over;
+				over = null;
+				if (ended || Input.isPad || Input.capturing) return;
+				for (; at; at = at.parent)
+				{
+					var c:Control = controlOf(at);
+					if (c && c == current) return;
+					if (!c && !("dataBindingKey" in at)) continue;
+					leave("mouse");
+					return;
+				}
+			};
+			var moved:Function = function(e:MouseEvent):void
+			{
+				if (Math.abs(e.stageX - x) + Math.abs(e.stageY - y) < MOUSE_MOVE || Input.isPad) return;
+				if (!over) Frame.next(root, check);   // after onHover, which may move the focus there
+				over = e.target;
+			};
+			stage.addEventListener(MouseEvent.MOUSE_MOVE, moved, false, 0, false);
+			return function():void
+			{
+				ended = true;
+				stage.removeEventListener(MouseEvent.MOUSE_MOVE, moved);
+			};
+		}
+
+		private function controlOf(d:Object):Control
+		{
+			for each (var c:Control in items) if (c && c.sprite == d) return c;
+			return null;
+		}
+
+		private function extra(i:Object):Boolean
+		{
+			return keys.indexOf(i.navCode) >= 0 || (!i.pad && keys.indexOf(i.code) >= 0);
 		}
 
 		/** handles one input event as the group's listener does (public for mods that route input themselves) */
@@ -141,6 +311,18 @@ package uixl
 			if (i.code == LEFT_STICK_AXIS && event.details.value && (event.details.value.xvalue != 0 || event.details.value.yvalue != 0))
 			{
 				Input.consume(event);
+				return;
+			}
+			if (extra(i))
+			{
+				Input.consume(event);
+				if (onKey != null) try { onKey(this, i); } catch (e:*) { Log.report("Focus: onKey failed: " + String(e), current ? current.sprite : null); }
+				return;
+			}
+			if (steers(i.stick))
+			{
+				Input.consume(event);
+				if (i.down) section(i.stick);
 				return;
 			}
 			i.nav = arrow(i);
@@ -216,6 +398,7 @@ package uixl
 		 *
 		 *   Focus.join(self.mcPlayerInventory.mcListContainer.mcPlayerGrid, Input.DOWN, group);
 		 *
+		 * The right stick goes there from every row, if the game has no section of its own there (see sections).
 		 * For lists with selectedIndex. A group entered this way is not left in the direction dir. A key that is held
 		 * down stops at the edge of the list. options, all optional:
 		 *   at     the control to begin with (default: the first usable one)
@@ -246,9 +429,10 @@ package uixl
 				pending = false;
 				if (group.active) return;
 				var i:Object = Input.read(e);
-				if (!i.down || arrow(i) != dir) return;
+				var stick:Boolean = i.stick == dir && (!group.sections || group.sections[dir] == true);
+				if (!i.down || (!stick && arrow(i) != dir)) return;
 				before = list.selectedIndex;
-				if (edge == null)
+				if (edge == null || stick)
 				{
 					pending = true;
 					return;

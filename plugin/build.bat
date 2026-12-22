@@ -31,7 +31,7 @@ if defined DLL if not exist "%SDK%\tw3se\tw3se.h" (
 )
 if defined DLL (
     echo building UIXL.dll
-    %ZIG% c++ %FLAGS% -shared -o out\UIXL.dll %SRC% src\plugin.cpp src\typing.cpp src\version.rc -lshell32 -lole32 || exit /b 1
+    %ZIG% c++ %FLAGS% -shared -o out\UIXL.dll %SRC% src\plugin.cpp src\typing.cpp src\version.rc -lshell32 -lole32 -limm32 || exit /b 1
 )
 
 echo building uixl-cli.exe

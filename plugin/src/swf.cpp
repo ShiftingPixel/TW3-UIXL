@@ -181,11 +181,23 @@ std::string swf_frame_label(const SwfTag& t) {
 }
 
 // the character id of a defining tag (its first u16), or -1
+bool swf_external_image(const SwfTag& t, ExternalImage& out) {
+    const Bytes& p = t.payload;
+    if (t.code != SWF_DEFINE_EXTERNAL_IMAGE2 || p.size() < 11 || 11 + (size_t)p[10] > p.size()) return false;
+    const size_t file_at = 11 + (size_t)p[10];   // its length byte
+    out.id = rd16(p.data());
+    out.export_name.assign(p.begin() + 11, p.begin() + file_at);
+    out.file.clear();
+    if (file_at < p.size() && file_at + 1 + p[file_at] <= p.size())
+        out.file.assign(p.begin() + file_at + 1, p.begin() + file_at + 1 + p[file_at]);
+    return true;
+}
+
 int swf_character_id(const SwfTag& t) {
     switch (t.code) {
         case 2: case 6: case 7: case 10: case 11: case 14: case 20: case 21: case 22: case 32: case 33: case 34:
-        case 35: case 36: case 37: case 46: case 48: case 60: case 75: case 83: case 84: case 90: case 91:
-        case 1001: case 1008: case 1009:
+        case 35: case 36: case 37: case 46: case 48: case 60: case 75: case 83: case 84: case 87: case 90: case 91:
+        case 1001: case SWF_DEFINE_SUB_IMAGE: case SWF_DEFINE_EXTERNAL_IMAGE2:
             return t.payload.size() >= 2 ? rd16(t.payload.data()) : -1;
         case SWF_DEFINE_SPRITE:
             return t.sprite_id;

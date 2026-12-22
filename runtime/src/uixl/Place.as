@@ -24,9 +24,9 @@ package uixl
 	 *
 	 * follow does the same for one element and keeps d there while the game moves, resizes, shows or hides ref.
 	 *
-	 * Limits: what a mask hides still counts unless masked is given (a list that scrolls behind a mask), and a rotated object counts with the box around it. bounds counts the drawing of the leaves of ref;
-	 * a container's own graphics next to its children are not counted (in the game's UI files, drawings are shapes,
-	 * so they are leaves).
+	 * Limits: what a mask hides still counts unless masked is given (a list that scrolls behind a mask), and a rotated
+	 * object counts with the box around it. bounds counts the drawing of the leaves of ref; a container's own graphics
+	 * next to its children are not counted (in the game's UI files, drawings are shapes, so they are leaves).
 	 */
 	public class Place
 	{
@@ -160,8 +160,11 @@ package uixl
 		 *   Place.follow(badge, list, Place.RIGHT, 8, {align: Place.START, masked: true,
 		 *       onShown: function(shown:Boolean):void { badge.visible = shown; }});
 		 *
-		 * options: align, fading and masked as in the other functions; onShown(shown) at once and whenever ref begins or
-		 * stops to show something (without it d stays where it was). Returns a function that ends it.
+		 * options: align, fading and masked as in the other functions; onShown(shown) at once and whenever ref starts or
+		 * stops showing something (without it d stays where it was); onScreen: when d does not fit on that side of ref but on
+		 * the opposite one, it goes there, and it never leaves the screen (since runtime 3). Returns a function that ends it.
+		 *
+		 * ref may be an Array of elements here too, as in the other functions (since runtime 3).
 		 *
 		 * Cost: while ref rests, a comparison of two matrices per frame. When it moves or is scaled, d moves along at
 		 * most a frame later; ref is measured again (all its children) four times a second, so a change of its content is
@@ -169,25 +172,42 @@ package uixl
 		 */
 		public static function follow(d:DisplayObject, ref:Object, side:String, gap:Number = 0, options:Object = null):Function
 		{
-			var o:DisplayObject = ref as DisplayObject;
+			var refs:Array = ref is Array ? ref as Array : [ref];
 			var align:String = options && options.align ? options.align : KEEP;
 			var fading:Boolean = options && options.fading;
 			var masked:Boolean = options && options.masked;
 			var onShown:Function = options ? options.onShown : null;
-			var source:Object = null;
+			var onScreen:Boolean = options && options.onScreen;
+			var from:Array = null;             // one source for each of refs
+			var count:int = refs.length;
+			var space:DisplayObject = null;
 			var own:Rectangle = null;
 			var ownAt:int = 0;
 			var seen:int = -1;
 			var told:int = -1;
 			return Ticker.on(d, function(first:Boolean):void {
-				if (first || source.space != d.parent) { source = sourceOf(o, d.parent, fading, masked); seen = -1; }
-				if (source.frame != Ticker.frame) look(source);
+				var i:int;
+				if (first || space != d.parent)
+				{
+					space = d.parent;
+					from = [];
+					for (i = 0; i < count; i++) from.push(sourceOf(refs[i] as DisplayObject, space, fading, masked));
+					seen = -1;
+				}
+				var version:int = 0;
+				for (i = 0; i < count; i++)
+				{
+					var s:Object = from[i];
+					if (s.frame != Ticker.frame) look(s);
+					version += s.version;
+				}
 				var time:int = getTimer();
-				if (seen == source.version && time < ownAt) return;
-				seen = source.version;
+				if (seen == version && time < ownAt) return;
+				seen = version;
 				if (!own || time >= ownAt) { own = ownBounds(d); ownAt = time + MEASURE_MS; }
-				var r:Rectangle = source.now;
-				if (r) put(d, r, own, gap, align, side);
+				var r:Rectangle = null;
+				for (i = 0; i < count; i++) if (from[i].now) r = r ? r.union(from[i].now) : from[i].now;
+				if (r) put(d, r, own, gap, align, side, onScreen);
 				if (told == int(r != null)) return;
 				told = int(r != null);
 				if (onShown == null) return;
@@ -205,7 +225,7 @@ package uixl
 			{
 				var s:Object = sources[i];
 				if (s.ref == ref && s.space == space && s.fading == fading && s.masked == masked) return s;
-				if (s.frame < Ticker.frame - 1) sources.splice(i, 1);   // nobody asks for it any more
+				if (s.frame >= 0 && s.frame < Ticker.frame - 1) sources.splice(i, 1);   // nobody asks for it any more
 			}
 			// now: the bounds now (null: shows nothing); r: as measured, when back led from space to ref; was: from ref to
 			// space on the last frame; version: counts the changes of now
@@ -219,7 +239,8 @@ package uixl
 		{
 			s.frame = Ticker.frame;
 			var o:DisplayObject = s.ref;
-			var vis:Boolean = o != null && o.visible && o.stage != null;
+			var vis:Boolean = o != null && o.stage != null;
+			for (var p:DisplayObject = o; vis && p != o.stage; p = p.parent) vis = p.visible;     // a hidden parent hides it too
 			var m:Matrix = vis ? between(o, s.space) : null;
 			var time:int = getTimer();
 			var begun:Boolean = s.measureAt >= 0;
@@ -290,8 +311,10 @@ package uixl
 			return true;
 		}
 
-		private static function put(d:DisplayObject, r:Rectangle, own:Rectangle, gap:Number, align:String, side:String):void
+		private static function put(d:DisplayObject, r:Rectangle, own:Rectangle, gap:Number, align:String, side:String, onScreen:Boolean = false):void
 		{
+			var screen:Rectangle = onScreen ? Screen.bounds(d.parent) : null;
+			if (screen) side = roomy(side, r, own, gap, screen);
 			var x:Number = d.x;
 			var y:Number = d.y;
 			if (side == BELOW) y = r.bottom + gap - own.top;
@@ -300,12 +323,31 @@ package uixl
 			else x = r.left - gap - own.right;
 			if (side == BELOW || side == ABOVE) x = line(align, x, r.left, r.width, own.left, own.width);
 			else y = line(align, y, r.top, r.height, own.top, own.height);
+			if (screen)
+			{
+				x = Math.max(screen.left - own.left, Math.min(x, screen.right - own.right));
+				y = Math.max(screen.top - own.top, Math.min(y, screen.bottom - own.bottom));
+			}
 			at(d, x, y);
 		}
 
+		// side, or the opposite one when there is room only there
+		private static function roomy(side:String, r:Rectangle, own:Rectangle, gap:Number, screen:Rectangle):String
+		{
+			var down:Boolean = r.bottom + gap + own.height <= screen.bottom;
+			var up:Boolean = r.top - gap - own.height >= screen.top;
+			var right:Boolean = r.right + gap + own.width <= screen.right;
+			var left:Boolean = r.left - gap - own.width >= screen.left;
+			if (side == BELOW) return up && !down ? ABOVE : BELOW;
+			if (side == ABOVE) return down && !up ? BELOW : ABOVE;
+			if (side == RIGHT) return left && !right ? LEFT : RIGHT;
+			return right && !left ? RIGHT : LEFT;
+		}
+
 		/**
-		 * d's size and how far its drawing starts from its origin, in its parent's units (so with its scale and rotation), whether d is shown or not (it is
-		 * often placed before it is made visible), with d's own drawing (graphics), without hidden children.
+		 * d's size and how far its drawing starts from its origin, in its parent's units (so with its scale and rotation),
+		 * whether d is shown or not (it is often placed before it is made visible), with d's own drawing (graphics),
+		 * without hidden children.
 		 */
 		private static function ownBounds(d:DisplayObject):Rectangle
 		{

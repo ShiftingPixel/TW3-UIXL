@@ -4,6 +4,7 @@
 #include "uixl.hpp"
 
 #include <cstring>
+#include <functional>
 #include <map>
 
 namespace uixl {
@@ -395,6 +396,220 @@ bool abc_rewrite(AbcBody& body, const std::map<size_t, Bytes>& edits, std::strin
     }
     body.code = std::move(out);
     return true;
+}
+
+// ----- leaving out what is not used -----
+
+// The ABC without everything its scripts cannot reach: classes no script defines, methods nobody refers to, and the
+// constants only those use. Classes, methods and scripts keep their order; the constants are numbered by their first
+// use, so the result depends only on the code that stays, not on what was compiled along with it.
+bool abc_prune(const Abc& a, Abc& o, std::string& error) {
+    // what the scripts reach: their classes, the methods of those, closures (newfunction), classes made in code
+    std::vector<char> method(a.methods.size(), 0), cls(a.instances.size(), 0);
+    std::vector<uint32_t> todo;
+    auto add = [&](uint32_t m) {
+        if (m < method.size() && !method[m]) { method[m] = 1; todo.push_back(m); }
+    };
+    std::function<void(const std::vector<AbcTrait>&)> reach_traits;
+    auto reach_class = [&](uint32_t c) {
+        if (c >= cls.size() || cls[c]) return;
+        cls[c] = 1;
+        add(a.instances[c].iinit);
+        add(a.classes[c].cinit);
+        reach_traits(a.instances[c].traits);
+        reach_traits(a.classes[c].traits);
+    };
+    reach_traits = [&](const std::vector<AbcTrait>& ts) {
+        for (auto& t : ts) {
+            if (t.kind == ABC_CLASS) reach_class(t.index);
+            else if (t.kind == ABC_METHOD || t.kind == ABC_GETTER || t.kind == ABC_SETTER || t.kind == ABC_FUNCTION) add(t.index);
+        }
+    };
+    std::vector<const AbcBody*> body(a.methods.size(), nullptr);
+    for (auto& b : a.bodies)
+        if (b.method < body.size()) body[b.method] = &b;
+    for (auto& s : a.scripts) {
+        add(s.init);
+        reach_traits(s.traits);
+    }
+    init_table();
+    while (!todo.empty()) {
+        const AbcBody* b = body[todo.back()];
+        todo.pop_back();
+        if (!b) continue;
+        reach_traits(b->traits);
+        std::vector<AbcInstr> ins;
+        if (!abc_decode(b->code, ins, error)) return false;
+        for (auto& x : ins) {
+            if (table[x.op].a == O_METHOD) add((uint32_t)x.args[0]);
+            else if (table[x.op].a == O_CLASS) reach_class((uint32_t)x.args[0]);
+        }
+    }
+
+    const uint32_t NONE = ~0u;
+    auto number = [&](const std::vector<char>& keep) {
+        std::vector<uint32_t> to(keep.size(), NONE);
+        uint32_t n = 0;
+        for (size_t i = 0; i < keep.size(); i++) if (keep[i]) to[i] = n++;
+        return to;
+    };
+    const std::vector<uint32_t> method_to = number(method), class_to = number(cls);
+
+    // the pools: an entry gets its place when it is first asked for; 0 is "none" or "any" in each
+    o = Abc();
+    o.minor = a.minor;
+    o.major = a.major;
+    o.ints = {0};
+    o.uints = {0};
+    o.doubles = {0};
+    o.strings = {""};
+    o.namespaces = {{0, 0}};
+    o.ns_sets = {{}};
+    o.multinames = {{}};
+    auto pool = [&](size_t size) { std::vector<uint32_t> v(size, NONE); if (size) v[0] = 0; return v; };
+    std::vector<uint32_t> ints = pool(a.ints.size()), uints = pool(a.uints.size()), doubles = pool(a.doubles.size()),
+                          strings = pool(a.strings.size()), spaces = pool(a.namespaces.size()),
+                          sets = pool(a.ns_sets.size()), names = pool(a.multinames.size());
+    std::vector<uint32_t> metas(a.metadata.size(), NONE);   // no entry 0 with a meaning of its own
+    auto simple = [&](std::vector<uint32_t>& to, const auto& from, auto& out, uint32_t i) {
+        if (to[i] == NONE) { to[i] = (uint32_t)out.size(); out.push_back(from[i]); }
+        return to[i];
+    };
+    auto str = [&](uint32_t i) { return simple(strings, a.strings, o.strings, i); };
+    auto ns = [&](uint32_t i) {
+        if (spaces[i] == NONE) {
+            AbcNamespace n{a.namespaces[i].kind, str(a.namespaces[i].name)};
+            spaces[i] = (uint32_t)o.namespaces.size();
+            o.namespaces.push_back(n);
+        }
+        return spaces[i];
+    };
+    auto set = [&](uint32_t i) {
+        if (sets[i] == NONE) {
+            std::vector<uint32_t> s;
+            for (uint32_t n : a.ns_sets[i]) s.push_back(ns(n));
+            sets[i] = (uint32_t)o.ns_sets.size();
+            o.ns_sets.push_back(s);
+        }
+        return sets[i];
+    };
+    std::function<uint32_t(uint32_t)> mn = [&](uint32_t i) -> uint32_t {
+        if (names[i] == NONE) {
+            AbcMultiname m = a.multinames[i];
+            m.name = str(m.name);
+            m.ns = ns(m.ns);
+            m.ns_set = set(m.ns_set);
+            m.base = mn(m.base);
+            for (auto& p : m.params) p = mn(p);
+            names[i] = (uint32_t)o.multinames.size();
+            o.multinames.push_back(m);
+        }
+        return names[i];
+    };
+    auto value = [&](uint8_t kind, uint32_t v) -> uint32_t {   // a default value, by its constant kind
+        switch (kind) {
+            case 0x01: return str(v);
+            case 0x03: return simple(ints, a.ints, o.ints, v);
+            case 0x04: return simple(uints, a.uints, o.uints, v);
+            case 0x06: return simple(doubles, a.doubles, o.doubles, v);
+            case 0x05: case 0x08: case 0x16: case 0x17: case 0x18: case 0x19: case 0x1A: return ns(v);
+            default: return v;   // true, false, null, undefined: the kind says it all
+        }
+    };
+    auto traits = [&](std::vector<AbcTrait> ts) {
+        for (auto& t : ts) {
+            t.name = mn(t.name);
+            if (t.kind == ABC_CLASS) t.index = class_to[t.index];
+            else if (t.kind == ABC_METHOD || t.kind == ABC_GETTER || t.kind == ABC_SETTER || t.kind == ABC_FUNCTION)
+                t.index = method_to[t.index];
+            else {
+                t.type_name = mn(t.type_name);
+                if (t.vindex) t.vindex = value(t.vkind, t.vindex);
+            }
+            for (auto& m : t.metadata) {
+                if (metas[m] == NONE) {
+                    AbcMetadata d = a.metadata[m];
+                    d.name = str(d.name);
+                    for (auto& kv : d.items) kv = {str(kv.first), str(kv.second)};
+                    metas[m] = (uint32_t)o.metadata.size();
+                    o.metadata.push_back(d);
+                }
+                m = metas[m];
+            }
+        }
+        return ts;
+    };
+
+    for (size_t c = 0; c < a.instances.size(); c++) {
+        if (!cls[c]) continue;
+        AbcInstance in = a.instances[c];
+        in.name = mn(in.name);
+        in.super_name = mn(in.super_name);
+        in.protected_ns = ns(in.protected_ns);
+        for (auto& i : in.interfaces) i = mn(i);
+        in.iinit = method_to[in.iinit];
+        in.traits = traits(in.traits);
+        o.instances.push_back(std::move(in));
+        o.classes.push_back({method_to[a.classes[c].cinit], traits(a.classes[c].traits)});
+    }
+    for (auto& s : a.scripts) o.scripts.push_back({method_to[s.init], traits(s.traits)});
+    for (size_t i = 0; i < a.methods.size(); i++) {
+        if (!method[i]) continue;
+        AbcMethod m = a.methods[i];
+        m.name = str(m.name);
+        m.ret = mn(m.ret);
+        for (auto& p : m.params) p = mn(p);
+        for (auto& v : m.options) v.first = value(v.second, v.first);
+        for (auto& p : m.param_names) p = str(p);
+        o.methods.push_back(std::move(m));
+    }
+    for (auto& from : a.bodies) {
+        if (from.method >= method.size() || !method[from.method]) continue;
+        AbcBody b = from;
+        b.method = method_to[b.method];
+        b.traits = traits(b.traits);
+        for (auto& e : b.exceptions) {
+            e.type = mn(e.type);
+            e.var = mn(e.var);
+        }
+        std::vector<AbcInstr> ins;
+        if (!abc_decode(b.code, ins, error)) return false;
+        std::map<size_t, Bytes> edits;
+        for (size_t i = 0; i < ins.size(); i++) {
+            const AbcInstr& x = ins[i];
+            const OpInfo& info = table[x.op];
+            Bytes code{x.op};
+            auto u30 = [&](uint32_t v) {
+                for (; v > 0x7F; v >>= 7) code.push_back((uint8_t)(v & 0x7F) | 0x80);
+                code.push_back((uint8_t)v);
+            };
+            uint32_t v = x.args.empty() ? 0 : (uint32_t)x.args[0];
+            switch (info.a) {
+                case O_MN: v = mn(v); break;
+                case O_STR: v = str(v); break;
+                case O_INT: v = simple(ints, a.ints, o.ints, v); break;
+                case O_UINT: v = simple(uints, a.uints, o.uints, v); break;
+                case O_DBL: v = simple(doubles, a.doubles, o.doubles, v); break;
+                case O_NS: v = ns(v); break;
+                case O_METHOD: v = method_to[v]; break;
+                case O_CLASS: v = class_to[v]; break;
+                case O_DEBUG:
+                    code.push_back((uint8_t)x.args[0]);
+                    u30(str((uint32_t)x.args[1]));
+                    code.push_back((uint8_t)x.args[2]);
+                    u30((uint32_t)x.args[3]);
+                    edits[i] = code;
+                    continue;
+                default: continue;   // no index in it
+            }
+            u30(v);
+            if (info.b == O_U30) u30((uint32_t)x.args[1]);
+            edits[i] = code;
+        }
+        if (!abc_rewrite(b, edits, error)) return false;
+        o.bodies.push_back(std::move(b));
+    }
+    return o.check(error);
 }
 
 }  // namespace uixl

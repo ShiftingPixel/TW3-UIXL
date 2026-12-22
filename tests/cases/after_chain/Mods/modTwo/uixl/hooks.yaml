@@ -1,0 +1,7 @@
+# Four mods in a chain, each after the next one: by their names they load the other way round
+$after: [modThree]
+swf:
+  hud:
+    class:
+      red.game.witcher3.hud.Hud:
+        configUI const 1: !set 2

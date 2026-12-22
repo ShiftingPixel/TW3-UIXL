@@ -10,11 +10,12 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
-#include <filesystem>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <map>
 #include <set>
 #include <string>
@@ -47,7 +48,7 @@ static int usage() {
                  "  build --mods <folder> --out <mod folder> [--game <folder>] [--settings <mods.settings>] [--modio <folder>] [--force]\n"
                  "                                             the build of the game start, without the game\n"
                  "for mod authors:\n"
-                 "  compile <source folder> <out.swf> [--ffdec <ffdec-cli.exe>]\n"
+                 "  compile <source folder> <out.swf> [--ffdec <ffdec-cli.exe>] [--runtime <n>]\n"
                  "                                             the mod's AS3 into its $code .swf (FFDec, Java); uixl.* known\n"
                  "  new <file> <class> <method> [--kind after] [--mod <name>] [--out <mod folder>]\n"
                  "                                             YAML and AS3 skeleton of a hook, with the method's signature\n"
@@ -89,39 +90,67 @@ static int cmd_yaml(const std::string& path) {
     return 0;
 }
 
+static bool parse_redswf(const std::string& label, const Bytes& b, RedSwf& r, SwfFile& s) {
+    std::string error;
+    if (r.read(b, error) && swf_unpack(r.swf(), s, error)) return true;
+    std::fprintf(stderr, "%s: %s\n", label.c_str(), error.c_str());
+    return false;
+}
+
 static bool load_redswf(const std::string& path, RedSwf& r, SwfFile& s) {
     Bytes b;
-    std::string error;
     if (!read_file(path, b)) { std::fprintf(stderr, "cannot read %s\n", path.c_str()); return false; }
-    if (!r.read(b, error) || !swf_unpack(r.swf(), s, error)) {
-        std::fprintf(stderr, "%s: %s\n", path.c_str(), error.c_str());
-        return false;
-    }
+    return parse_redswf(path, b, r, s);
+}
+
+// --game, local_paths.json or the folder found; "" (with a message) without one
+static std::string game_folder(const std::vector<std::string>& a) {
+    std::string game = arg(a, "--game");
+    if (game.empty()) game = local_path("GAME");
+    if (game.empty()) game = find_game();
+    if (is_game(game)) return game;
+    std::fprintf(stderr, "the game folder was not found. Add --game \"<game folder>\"\n");
+    return "";
+}
+
+// --game, --mods (default <game>\Mods; "none" for the game alone), --settings
+static bool load_index(const std::vector<std::string>& a, UiIndex& idx) {
+    std::string game = game_folder(a);
+    if (game.empty()) return false;
+    std::string mods = arg(a, "--mods");
+    if (mods.empty()) mods = game + "\\Mods";
+    if (mods == "none") mods.clear();
+    idx.load(game, mods, arg(a, "--settings"));
     return true;
 }
 
-static bool load_index(const std::vector<std::string>& a, UiIndex& idx);
+static std::string source_name(const UiSource& s) { return s.mod.empty() ? "game" : s.mod; }
 
-// unpack <file.redswf | UI file name> <out.swf>: a name ("hud") is taken as the game reads it (mods over the game)
+// a[1]: a .redswf, or the name of a UI file ("hud"), which is taken as the game reads it (mods over the game).
+// 0, or the program's exit code; label: what was read, for the output
+static int load_named(const std::vector<std::string>& a, RedSwf& r, SwfFile& s, std::string& label) {
+    std::error_code ec;
+    label = a[1];
+    if (std::filesystem::is_regular_file(std::filesystem::u8path(a[1]), ec))   // a folder may have the name of a UI file
+        return load_redswf(a[1], r, s) ? 0 : 1;
+    UiIndex idx;
+    if (!load_index(a, idx)) return 2;
+    std::string error;
+    const UiFile* f = idx.find(a[1], error);
+    if (!f) { std::fprintf(stderr, "%s\n", error.c_str()); return 1; }
+    Bytes b;
+    if (!bundle_read(f->sources.front().entry, b)) { std::fprintf(stderr, "cannot read %s\n", f->depot.c_str()); return 1; }
+    label = f->depot + " (from " + source_name(f->sources.front()) + ")";
+    return parse_redswf(f->depot, b, r, s) ? 0 : 1;
+}
+
+// unpack <file.redswf | UI file name> <out.swf>
 static int cmd_unpack(const std::vector<std::string>& a) {
-    const std::string &in = a[1], &out = a[2];
+    const std::string& out = a[2];
     RedSwf r;
     SwfFile s;
-    std::error_code ec;
-    if (!std::filesystem::is_regular_file(std::filesystem::u8path(in), ec)) {   // a folder may have the name of a UI file
-        UiIndex idx;
-        if (!load_index(a, idx)) return 2;
-        std::string error;
-        const UiFile* f = idx.find(in, error);
-        Bytes b;
-        if (!f) { std::fprintf(stderr, "%s\n", error.c_str()); return 1; }
-        if (!bundle_read(f->sources.front().entry, b) || !r.read(b, error) || !swf_unpack(r.swf(), s, error)) {
-            std::fprintf(stderr, "%s: %s\n", f->depot.c_str(), error.empty() ? "cannot read" : error.c_str());
-            return 1;
-        }
-    } else if (!load_redswf(in, r, s)) {
-        return 1;
-    }
+    std::string label;
+    if (int code = load_named(a, r, s, label)) return code;
     Bytes swf = swf_pack(s, "FWS");
     if (!write_file(out, swf.data(), swf.size())) { std::fprintf(stderr, "cannot write %s\n", out.c_str()); return 1; }
     std::printf("%s: %s version %u, %zu bytes uncompressed, %zu chunks\n", out.c_str(), s.sig.c_str(), s.version,
@@ -330,21 +359,6 @@ static int cmd_roundtrip(const std::string& game, const std::string& folder) {
 // ----- browsing -----
 // Output lines are made so an author can copy the file name, class and member key into the YAML.
 
-// --game, --mods (default <game>\Mods; "none" for the game alone), --settings
-static bool load_index(const std::vector<std::string>& a, UiIndex& idx) {
-    std::string game = arg(a, "--game");
-    if (game.empty()) game = local_path("GAME");
-    if (game.empty()) game = find_game();
-    if (!is_game(game)) { std::fprintf(stderr, "the game folder was not found; add --game \"<game folder>\"\n"); return false; }
-    std::string mods = arg(a, "--mods");
-    if (mods.empty()) mods = game + "\\Mods";
-    if (mods == "none") mods.clear();
-    idx.load(game, mods, arg(a, "--settings"));
-    return true;
-}
-
-static std::string source_name(const UiSource& s) { return s.mod.empty() ? "game" : s.mod; }
-
 static std::string visibility(const Abc& abc, uint32_t name) {
     switch (abc.ns_kind_of(name)) {
         case ABC_PACKAGE_NS: return "public";
@@ -377,8 +391,6 @@ static std::string member_key(const Abc& abc, const AbcTrait& t, bool is_static)
     return key;
 }
 
-struct Located { const UiFile* file; size_t abc; int cls; };
-
 static const UiFile* open_file(UiIndex& idx, const std::string& name, std::vector<Abc>& abcs) {
     std::string error;
     const UiFile* f = idx.find(name, error);
@@ -392,10 +404,10 @@ static int cmd_list(const std::vector<std::string>& a) {
     if (!load_index(a, idx)) return 2;
     for (auto& kv : idx.files) {
         const UiFile& f = kv.second;
-        std::string also;
-        for (size_t k = 1; k < f.sources.size(); k++) also += (k > 1 ? ", " : "") + source_name(f.sources[k]);
+        std::vector<std::string> also;
+        for (size_t k = 1; k < f.sources.size(); k++) also.push_back(source_name(f.sources[k]));
         std::printf("%-40s %-12s %s%s\n", f.name().c_str(), source_name(f.sources.front()).c_str(), f.depot.c_str(),
-                    also.empty() ? "" : ("   (also: " + also + ")").c_str());
+                    also.empty() ? "" : ("   (also: " + join(also) + ")").c_str());
     }
     std::printf("%zu files, %zu mods in load order\n", idx.files.size(), idx.mods.size());
     return 0;
@@ -511,9 +523,8 @@ static int cmd_where(const std::vector<std::string>& a) {
     return 0;
 }
 
-// game-classes: every class of the UI files read, with the hashes of its copies ("<class> <hash>,<hash> <files>
-// <first file>"),
-// sorted; tests/test_game.py compares it with the last game version's
+// game-classes: every class of the UI files read, sorted, with the hashes of its copies ("<class> <hash>,<hash>
+// <files> <first file>"); tests/test_game.py compares it with the last game version's
 static int cmd_game_classes(const std::vector<std::string>& a) {
     UiIndex idx;
     if (!load_index(a, idx)) return 2;
@@ -527,23 +538,22 @@ static int cmd_game_classes(const std::vector<std::string>& a) {
             continue;
         }
         for (auto& abc : abcs)
-            for (size_t k = 0; k < abc.instances.size(); k++)
-            {
+            for (size_t k = 0; k < abc.instances.size(); k++) {
                 std::string n = abc.full_name_of(abc.instances[k].name);
                 copies[n][abc_class_hash(abc, (int)k)]++;
                 if (!first.count(n) || kv.second.name() < first[n]) first[n] = kv.second.name();
             }
     }
     for (auto& kv : copies) {
-        std::string hashes;
+        std::vector<std::string> hashes;
         int files = 0;
         for (auto& h : kv.second) {
             char b[17];
             std::snprintf(b, sizeof b, "%016llx", (unsigned long long)h.first);
-            hashes += (hashes.empty() ? "" : ",") + std::string(b);
+            hashes.push_back(b);
             files += h.second;
         }
-        std::printf("%s %s %d %s\n", kv.first.c_str(), hashes.c_str(), files, first[kv.first].c_str());
+        std::printf("%s %s %d %s\n", kv.first.c_str(), join(hashes, ",").c_str(), files, first[kv.first].c_str());
     }
     return 0;
 }
@@ -575,13 +585,13 @@ static int cmd_where_set(const std::vector<std::string>& a) {
             std::string error;
             if (!abc_decode(b.code, ins, error)) continue;
             for (size_t i = 0; i < ins.size(); i++) {
-                if ((ins[i].op != 0x61 && ins[i].op != 0x68) || ins[i].args.empty()) continue;   // setproperty, initproperty
+                if ((ins[i].op != OP_SETPROPERTY && ins[i].op != OP_INITPROPERTY) || ins[i].args.empty()) continue;
                 std::string prop = abc.name_of((uint32_t)ins[i].args[0]);
                 std::string what;
                 if (prop == name) what = name;
                 else if (props.count(prop)) {
                     for (size_t j = i; j-- > 0 && i - j <= LOOKBACK;) {
-                        if ((ins[j].op == 0x66 || ins[j].op == 0x60) && !ins[j].args.empty() &&
+                        if ((ins[j].op == OP_GETPROPERTY || ins[j].op == OP_GETLEX) && !ins[j].args.empty() &&
                             abc.name_of((uint32_t)ins[j].args[0]) == name) { what = name + "." + prop; break; }
                     }
                 }
@@ -597,9 +607,7 @@ static int cmd_where_set(const std::vector<std::string>& a) {
             it = it->first.find(only) == std::string::npos ? found.erase(it) : std::next(it);
     std::printf("%s (from %s): where %s is set\n", f->name().c_str(), source_name(f->sources.front()).c_str(), name.c_str());
     for (auto& kv : found) {
-        std::string list;
-        for (auto& w : kv.second) list += (list.empty() ? "" : ", ") + w;
-        std::printf("  %-56s sets %s\n", kv.first.c_str(), list.c_str());
+        std::printf("  %-56s sets %s\n", kv.first.c_str(), join(kv.second).c_str());
     }
     std::printf("%zu methods\n", found.size());
     return found.empty() ? 1 : 0;
@@ -607,9 +615,7 @@ static int cmd_where_set(const std::vector<std::string>& a) {
 
 static int cmd_mods(const std::vector<std::string>& a) {
     ModSet set = load_mods(a[1], read_mods_settings(arg(a, "--settings")));
-    std::string order;
-    for (auto& m : set.order) order += (order.empty() ? "" : ", ") + m;
-    std::printf("order: %s\n", order.c_str());
+    std::printf("order: %s\n", join(set.order).c_str());
     for (auto& c : set.code)
         std::printf("code %s: %s: %zu blocks, classes %zu, functions %zu\n", c.mod.c_str(), c.path.c_str(),
                     c.abcs.size(), c.classes.size(), c.functions.size());
@@ -623,50 +629,28 @@ static int cmd_mods(const std::vector<std::string>& a) {
 
 // textures <file.redswf | name>: the file's textures, the images that show them and how many pieces an atlas has
 static int cmd_textures(const std::vector<std::string>& a) {
-    Bytes data;
-    std::string error, label = a[1];
-    std::error_code ec;
-    if (std::filesystem::exists(std::filesystem::u8path(a[1]), ec)) {
-        if (!read_file(a[1], data)) { std::fprintf(stderr, "cannot read %s\n", a[1].c_str()); return 1; }
-    } else {
-        UiIndex idx;
-        if (!load_index(a, idx)) return 2;
-        const UiFile* f = idx.find(a[1], error);
-        if (!f) { std::fprintf(stderr, "%s\n", error.c_str()); return 1; }
-        if (!bundle_read(f->sources.front().entry, data)) { std::fprintf(stderr, "cannot read %s\n", f->depot.c_str()); return 1; }
-        label = f->depot + " (from " + source_name(f->sources.front()) + ")";
-    }
     RedSwf r;
     SwfFile s;
     Swf w;
-    if (!r.read(data, error) || !swf_unpack(r.swf(), s, error) || !swf_parse(s.body, w, error)) {
-        std::fprintf(stderr, "%s: %s\n", a[1].c_str(), error.c_str());
-        return 1;
-    }
-    struct Image { uint16_t id; std::string exp; };
-    std::map<std::string, std::vector<Image>> images;   // lower .dds name -> images
-    std::map<uint16_t, int> pieces;                     // image id -> DefineSubImage count
+    std::string error, label;
+    if (int code = load_named(a, r, s, label)) return code;
+    if (!swf_parse(s.body, w, error)) { std::fprintf(stderr, "%s: %s\n", a[1].c_str(), error.c_str()); return 1; }
+    std::map<std::string, std::vector<ExternalImage>> images;   // lower .dds name -> images
+    std::map<uint16_t, int> pieces;                             // image id -> DefineSubImage count
+    ExternalImage image;
     for (auto& t : w.tags) {
         const Bytes& p = t.payload;
-        if (t.code == 1009 && p.size() >= 12) {
-            size_t n1 = p[10];
-            if (12 + n1 > p.size()) continue;
-            size_t n2 = p[11 + n1];
-            if (12 + n1 + n2 > p.size()) continue;
-            images[lower(std::string((const char*)&p[12 + n1], n2))].push_back(
-                {(uint16_t)(p[0] | p[1] << 8), std::string((const char*)&p[11], n1)});
-        } else if (t.code == 1008 && p.size() >= 4) {
-            pieces[(uint16_t)(p[2] | p[3] << 8)]++;
-        }
+        if (swf_external_image(t, image)) images[lower(image.file)].push_back(image);
+        else if (t.code == SWF_DEFINE_SUB_IMAGE && p.size() >= 4) pieces[(uint16_t)(p[2] | p[3] << 8)]++;
     }
     auto texs = swf_textures(r);
     std::printf("%s: %zu textures\n", label.c_str(), texs.size());
     for (auto& t : texs) {
-        std::string shown;
+        std::vector<std::string> shown;
         for (auto& im : images[lower(t.linkage)])
-            shown += (shown.empty() ? "" : ", ") + im.exp + (pieces[im.id] ? " (atlas, " + std::to_string(pieces[im.id]) + " pieces)" : "");
+            shown.push_back(im.export_name + (pieces[im.id] ? " (atlas, " + std::to_string(pieces[im.id]) + " pieces)" : ""));
         std::printf("  %-40s %5u x %-5u %s  %s\n", t.linkage.c_str(), t.width, t.height, t.dxt5 ? "DXT5" : "DXT1",
-                    shown.empty() ? "(no image tag)" : shown.c_str());
+                    shown.empty() ? "(no image tag)" : join(shown).c_str());
     }
     // --export <folder>: each texture as a .dds (to edit and give back with texture:)
     std::string dir = arg(a, "--export");
@@ -686,10 +670,9 @@ static int cmd_textures(const std::vector<std::string>& a) {
             put(80, 0x4);                                 // fourCC
             std::memcpy(&dds[84], t.dxt5 ? "DXT5" : "DXT1", 4);
             put(108, 0x1000);                             // texture
-            Bytes data(r.data.begin() + t.body + 24, r.data.begin() + t.body + 24 + t.data_size);
-            dxt_swap_order(data);   // DDS order, readable by image tools
-            dds.insert(dds.end(), data.begin(), data.end());
-            std::string out = dir + "\\" + t.linkage;
+            dds.insert(dds.end(), r.data.begin() + t.data, r.data.begin() + t.data + t.data_size);
+            // the file's own name for it, without a folder: a made-up file could name one outside of dir
+            std::string out = dir + "\\" + t.linkage.substr(t.linkage.find_last_of("\\/:") + 1);
             if (!write_file(out, dds.data(), dds.size())) { std::fprintf(stderr, "cannot write %s\n", out.c_str()); return 1; }
         }
         std::printf("wrote %zu .dds files to %s\n", texs.size(), dir.c_str());
@@ -697,15 +680,7 @@ static int cmd_textures(const std::vector<std::string>& a) {
     return 0;
 }
 
-static std::string jstr(const std::string& s) {
-    std::string o = "\"";
-    for (unsigned char c : s) {
-        if (c == '"' || c == '\\') o += '\\', o += (char)c;
-        else if (c < 0x20) { char b[8]; std::snprintf(b, sizeof b, "\\u%04x", c); o += b; }
-        else o += (char)c;
-    }
-    return o + "\"";
-}
+static std::string jstr(const std::string& s) { return to_json(Value::str(s)); }
 
 // schema [<out.json>] [--vscode <folder>]: a JSON schema for the YAML extension of VS Code (Red Hat): the UI files,
 // their classes and the classes' methods as the game reads them. Unknown files and classes are underlined; unknown
@@ -726,6 +701,7 @@ static int cmd_schema(const std::vector<std::string>& a) {
         // one read per file for both: the classes (ABC blocks) and the texture names a YAML may use (the .dds name of
         // each texture, the export name of each DefineExternalImage2), as the build matches them (hooks.cpp)
         std::vector<Abc> abcs;
+        ExternalImage image;
         std::string error;
         Bytes data;
         RedSwf r;
@@ -741,9 +717,8 @@ static int cmd_schema(const std::vector<std::string>& a) {
             if (swf_doabc(t, d)) {
                 Abc abc;
                 if (abc.read(d.abc, error)) abcs.push_back(std::move(abc));
-            } else if (t.code == 1009 && t.payload.size() >= 11 && 11 + (size_t)t.payload[10] <= t.payload.size()) {
-                std::string exp((const char*)&t.payload[11], t.payload[10]);
-                if (!exp.empty()) file_textures[key].insert(exp);
+            } else if (swf_external_image(t, image) && !image.export_name.empty()) {
+                file_textures[key].insert(image.export_name);
             }
         }
         for (auto& abc : abcs)
@@ -755,9 +730,9 @@ static int cmd_schema(const std::vector<std::string>& a) {
                 std::string props = "\"constructor\": {\"type\": [\"string\", \"array\"], \"description\": \"!after only: runs at the end of the constructor\"}";
                 for (int st = 0; st < 2; st++)
                     for (auto& t : st ? abc.classes[k].traits : abc.instances[k].traits) {
-                        if (t.kind != ABC_METHOD && t.kind != ABC_GETTER && t.kind != ABC_SETTER) continue;   // getters, setters
+                        if (t.kind != ABC_METHOD && t.kind != ABC_GETTER && t.kind != ABC_SETTER) continue;
                         std::string mk = member_key(abc, t, st == 1);
-                        props += (props.empty() ? "" : ", ") + jstr(mk) + ": {\"type\": [\"string\", \"array\"], \"description\": " +
+                        props += ", " + jstr(mk) + ": {\"type\": [\"string\", \"array\"], \"description\": " +
                                  jstr(visibility(abc, t.name) + " " + abc.name_of(t.name) + signature(abc, t.index) +
                                       " < " + abc.full_name_of(abc.instances[k].super_name)) + "}";
                     }
@@ -831,14 +806,10 @@ static int cmd_schema(const std::vector<std::string>& a) {
     if (!vscode.empty()) {
         std::string fwd = std::filesystem::absolute(std::filesystem::u8path(out)).u8string();
         std::replace(fwd.begin(), fwd.end(), '\\', '/');
+        std::vector<std::string> tags;
+        for (const char* t : HOOK_KINDS) tags.push_back(std::string("\"!") + t + " scalar\"");
         std::string st = "{\n  \"yaml.schemas\": {\"" + fwd + "\": [\"**/uixl/*.yaml\", \"**/uixl/*.yml\"]},\n"
-                         "  \"yaml.customTags\": [";
-        bool first_tag = true;
-        for (const char* t : {"before", "after", "wrap", "replace", "add", "set", "filter"}) {
-            st += std::string(first_tag ? "" : ", ") + "\"!" + t + " scalar\"";
-            first_tag = false;
-        }
-        st += "],\n  \"yaml.maxItemsComputed\": 20000\n}\n";
+                         "  \"yaml.customTags\": [" + join(tags) + "],\n  \"yaml.maxItemsComputed\": 20000\n}\n";
         std::string sp = vscode + "\\.vscode\\settings.json";
         Bytes old;
         if (read_file(sp, old)) {
@@ -851,8 +822,8 @@ static int cmd_schema(const std::vector<std::string>& a) {
     return 0;
 }
 
-// compile <source> <out.swf> [--ffdec <path>]: FFDec from --ffdec, UIXL_FFDEC, local_paths.json's FFDEC or
-// ffdec\ffdec-cli.exe next to this program
+// compile <source> <out.swf> [--ffdec <path>] [--runtime <version>]: FFDec from --ffdec, UIXL_FFDEC,
+// local_paths.json's FFDEC or ffdec\ffdec-cli.exe next to this program
 static int cmd_compile(const std::vector<std::string>& a) {
     std::string ffdec = arg(a, "--ffdec");
     if (ffdec.empty()) {
@@ -866,8 +837,15 @@ static int cmd_compile(const std::vector<std::string>& a) {
         auto p = std::filesystem::path(std::wstring(exe, n)).parent_path() / "ffdec" / "ffdec-cli.exe";
         if (std::filesystem::exists(p)) ffdec = p.u8string();
     }
+    const std::string given = arg(a, "--runtime");
+    const int newest = std::atoi(RUNTIME_VERSION);
+    int runtime = std::atoi(given.c_str());
+    if (!given.empty() && (runtime < 1 || runtime > newest || given != std::to_string(runtime))) {
+        std::printf("error: --runtime %s: a whole number from 1 to %d, the runtime of this uixl-cli\n", given.c_str(), newest);
+        return 1;
+    }
     std::string error, output;
-    if (!compile_mod(a[1], ffdec, a[2], error, output)) {
+    if (!compile_mod(a[1], ffdec, a[2], runtime, error, output)) {
         std::printf("error: %s\n", error.c_str());
         // FFDec's own lines about the sources (it names file, line and message)
         for (auto& l : split(output, '\n')) {
@@ -876,7 +854,7 @@ static int cmd_compile(const std::vector<std::string>& a) {
         }
         return 1;
     }
-    std::printf("wrote %s\n", a[2].c_str());
+    std::printf("wrote %s (needs runtime %d)\n", a[2].c_str(), runtime);
     return 0;
 }
 
@@ -899,21 +877,28 @@ static int cmd_new(const std::vector<std::string>& a) {
     if (!load_index(a, idx)) return 2;
     const UiFile* f = open_file(idx, h.file, abcs);
     if (!f) return 1;
-    const Abc* abc = nullptr;
-    int k = -1;
-    for (auto& x : abcs)
-        if ((k = x.find_class(h.cls)) >= 0) { abc = &x; break; }
-    if (!abc) {
+    const ClassAt at = class_in(abcs, h.cls);
+    if (!at.abc) {
         std::fprintf(stderr, "%s has no class %s (uixl-cli classes %s lists them)\n", f->name().c_str(), h.cls.c_str(),
                      h.file.c_str());
         return 1;
     }
     std::vector<std::string> written;
     std::string note, error;
-    if (!new_hook(h, abc, k, written, note, error)) { std::printf("error: %s\n", error.c_str()); return 1; }
+    if (!new_hook(h, at.abc, at.cls, written, note, error)) { std::printf("error: %s\n", error.c_str()); return 1; }
     for (auto& w : written) std::printf("wrote %s\n", w.c_str());
     if (!note.empty()) std::printf("%s", note.c_str());
     return 0;
+}
+
+// whether the text names the mod itself, not one whose longer name has this one in it
+static bool names_mod(const std::string& text, const std::string& mod) {
+    auto part_of_name = [&](size_t i) {
+        return i < text.size() && (std::isalnum((unsigned char)text[i]) || (unsigned char)text[i] >= 0x80 || text[i] == '_' || text[i] == '-');
+    };
+    for (size_t p = text.find(mod); p != std::string::npos; p = text.find(mod, p + 1))
+        if (!part_of_name(p - 1) && !part_of_name(p + mod.size())) return true;   // p - 1 of the first character: no text
+    return false;
 }
 
 // check <mod folder>: the build's checks with the mods next to it; exit 1 when an error or conflict names the mod
@@ -923,9 +908,8 @@ static int cmd_check(const std::vector<std::string>& a) {
     if (!std::filesystem::is_directory(dir)) { std::fprintf(stderr, "no folder %s\n", a[1].c_str()); return 2; }
     std::string mod = dir.filename().u8string();
     BuildOptions opt;
-    opt.game = arg(a, "--game");
-    if (opt.game.empty()) opt.game = find_game();
-    if (!is_game(opt.game)) { std::fprintf(stderr, "the game folder was not found; add --game \"<game folder>\"\n"); return 2; }
+    opt.game = game_folder(a);
+    if (opt.game.empty()) return 2;
     opt.mods_dir = dir.parent_path().u8string();
     opt.out_mod = opt.mods_dir + "\\" OUTPUT_MOD;   // only its class cache is read
     opt.mods_settings = arg(a, "--settings");
@@ -939,11 +923,187 @@ static int cmd_check(const std::vector<std::string>& a) {
         if (!l.empty() && l[0] != ' ') section = l.substr(0, l.find(':'));
         // an error is the mod's when its line starts with the mod ("modX: ..."); a conflict names both mods
         else if (section == "ERRORS" && starts_with(trim(l), mod + ": ")) mine++;
-        else if (section == "CONFLICTS" && l.find(mod) != std::string::npos) mine++;
+        else if (section == "CONFLICTS" && names_mod(l, mod)) mine++;
     }
     if (!std::filesystem::exists(dir / "uixl")) { std::printf("\n%s has no uixl folder\n", mod.c_str()); return 1; }
     std::printf("\n%s: %s\n", mod.c_str(), mine ? (std::to_string(mine) + " errors or conflicts").c_str() : "OK");
     return mine ? 1 : 0;
+}
+
+// patch <in.redswf> <out.redswf> --mod <name> <code.abc> ... --hook <class>.<method>=<kind>:<mod>:<function> ...
+static int cmd_patch(const std::vector<std::string>& a) {
+    std::vector<ModCode> mods;
+    std::vector<HookSpec> hooks;
+    for (size_t i = 3; i < a.size(); i++) {
+        if (a[i] == "--mod" && i + 2 < a.size()) {
+            ModCode m{a[i + 1], {}, {}};
+            Bytes data;
+            if (!read_file(a[i + 2], data)) { std::fprintf(stderr, "cannot read %s\n", a[i + 2].c_str()); return 1; }
+            if (data.size() > 3 && (data[0] == 'F' || data[0] == 'C') && data[1] == 'W' && data[2] == 'S') {
+                // a mod's .swf: its code blocks, its graphics with the first
+                ModSwf ms;
+                std::string error;
+                if (!read_mod_swf(data, ms, error)) { std::fprintf(stderr, "%s: %s\n", a[i + 2].c_str(), error.c_str()); return 1; }
+                for (size_t k = 0; k < ms.abcs.size(); k++)
+                    mods.push_back({a[i + 1], ms.abcs[k], k ? std::vector<SwfTag>{} : ms.graphics, ms.fps});
+            } else {
+                m.abc = std::move(data);
+                mods.push_back(std::move(m));
+            }
+            i += 2;
+        } else if (a[i] == "--texture" && i + 1 < a.size()) {   // <name>=<mod>:<image file>
+            const std::string& t = a[++i];
+            size_t eq = t.find('='), colon = eq == std::string::npos ? eq : t.find(':', eq);
+            if (colon == std::string::npos) { std::fprintf(stderr, "bad --texture %s (name=mod:image)\n", t.c_str()); return 2; }
+            hooks.push_back({"", t.substr(0, eq), "texture", t.substr(eq + 1, colon - eq - 1), t.substr(colon + 1)});
+        } else if (a[i] == "--hook" && i + 1 < a.size()) {
+            const std::string& h = a[++i];
+            size_t eq = h.find('='), sp = h.find(' ');
+            size_t dot = h.rfind('.', sp < eq ? sp : eq);   // a key may hold dots after a space ("const 1.5")
+            auto parts = split(eq == std::string::npos ? "" : h.substr(eq + 1), ':');
+            if (eq == std::string::npos || dot == std::string::npos || parts.size() != 3) {
+                std::fprintf(stderr, "bad --hook %s (class.method=kind:mod:function)\n", h.c_str());
+                return 2;
+            }
+            // !set: the value as the build has it ("60" -> "n:60", "'abc'" -> "s:abc")
+            std::string fn = parts[0] == "set" ? const_literal(parts[2]) : parts[2];
+            hooks.push_back({h.substr(0, dot), h.substr(dot + 1, eq - dot - 1), parts[0], parts[1], fn});
+        } else {
+            std::fprintf(stderr, "unknown argument %s\n", a[i].c_str());
+            return 2;
+        }
+    }
+    Bytes in, out;
+    if (!read_file(a[1], in)) { std::fprintf(stderr, "cannot read %s\n", a[1].c_str()); return 1; }
+    std::vector<std::string> errors, notes;
+    bool ok = patch_ui_file(in, hooks, mods, out, errors, notes);
+    for (auto& n : notes)
+        if (!starts_with(n, "fingerprint: ")) std::printf("note: %s\n", n.c_str());
+    for (auto& e : errors) std::printf("error: %s\n", e.c_str());
+    if (!ok) return 1;
+    if (!write_file(a[2], out.data(), out.size())) { std::fprintf(stderr, "cannot write %s\n", a[2].c_str()); return 1; }
+    std::printf("%s: %zu hooks, %zu mods\n", a[2].c_str(), hooks.size(), mods.size());
+    return errors.empty() ? 0 : 1;
+}
+
+// runtime [<out.abc>]: the embedded runtime: version, source hash; with a path, its ABC written there
+static int cmd_runtime(const std::vector<std::string>& a) {
+    Bytes abc = runtime_abc();
+    Abc parsed;
+    std::string error;
+    if (!parsed.read(abc, error)) { std::fprintf(stderr, "embedded runtime: %s\n", error.c_str()); return 1; }
+    std::printf("runtime %s, %zu bytes, %zu classes, sources %s\n", RUNTIME_VERSION, abc.size(),
+                parsed.instances.size(), RUNTIME_SOURCES_SHA256);
+    if (a.size() == 2 && !write_file(a[1], abc.data(), abc.size())) { std::fprintf(stderr, "cannot write %s\n", a[1].c_str()); return 1; }
+    return 0;
+}
+
+// pack-content: loose files below a folder -> blob0.bundle + metadata.store
+static int cmd_pack_content(const std::vector<std::string>& a) {
+    std::map<std::string, Bytes> files;
+    for (auto& f : scan_files(a[1], "", true)) {
+        Bytes b;
+        if (!read_file(f.path, b)) { std::fprintf(stderr, "cannot read %s\n", f.path.c_str()); return 1; }
+        files[f.path.substr(a[1].size() + 1)] = std::move(b);
+    }
+    std::string error;
+    if (!write_content(a[2], files, error)) { std::fprintf(stderr, "%s\n", error.c_str()); return 1; }
+    std::printf("%zu files\n", files.size());
+    return 0;
+}
+
+// build: the build of the game start
+static int cmd_build(const std::vector<std::string>& a) {
+    BuildOptions opt;
+    opt.game = game_folder(a);
+    if (opt.game.empty()) return 2;
+    opt.mods_dir = arg(a, "--mods");
+    opt.out_mod = arg(a, "--out");
+    if (opt.mods_dir.empty() || opt.out_mod.empty()) return usage();
+    opt.mods_settings = arg(a, "--settings");
+    opt.modio_dir = arg(a, "--modio");
+    opt.force = std::find(a.begin(), a.end(), "--force") != a.end();
+    opt.log = [](const std::string& m) { std::printf("%s\n", m.c_str()); };
+    BuildResult r = build(opt);
+    if (!r.built) return 0;
+    std::printf("%s", r.report.c_str());
+    return r.ok && !r.errors ? 0 : 1;
+}
+
+// insert-check: code before every return of every method of the game
+static int cmd_insert_check(const std::vector<std::string>& a) {
+    UiIndex idx;
+    if (!load_index(a, idx)) return 2;
+    size_t bodies = 0, bad = 0;
+    for (auto& kv : idx.files) {
+        std::vector<Abc> abcs;
+        std::string error;
+        if (!ui_read_abcs(kv.second.sources.front().entry, abcs, error)) continue;
+        for (auto& abc : abcs)
+            for (auto& b0 : abc.bodies) {
+                AbcBody b = b0;
+                bodies++;
+                std::vector<AbcInstr> ins;
+                bool ok = abc_insert_before(b, OP_RETURNVOID, {OP_NOP, OP_NOP}, error) &&
+                          abc_insert_before(b, OP_RETURNVALUE, {OP_NOP}, error) &&
+                          abc_decode(b.code, ins, error);
+                std::vector<AbcInstr> old;
+                abc_decode(b0.code, old, error);
+                // each branch target is an instruction, unless it was none before (dead branches, abc_code.cpp)
+                auto valid = [](const std::vector<AbcInstr>& list, size_t end) {
+                    std::set<int64_t> starts;
+                    for (auto& x : list) starts.insert(x.offset);
+                    starts.insert((int64_t)end);
+                    std::vector<bool> v;
+                    for (auto& x : list) {
+                        if (x.op >= 0x0C && x.op <= 0x1A) v.push_back(starts.count(x.offset + x.size + x.args[0]) > 0);
+                        if (x.op == 0x1B)
+                            for (size_t k = 0; k < x.args.size(); k++)
+                                if (k != 1) v.push_back(starts.count(x.offset + x.args[k]) > 0);
+                    }
+                    return v;
+                };
+                std::vector<bool> vo = valid(old, b0.code.size()), vn = valid(ins, b.code.size());
+                if (vo.size() != vn.size()) ok = false;
+                for (size_t k = 0; ok && k < vo.size(); k++)
+                    if (vo[k] && !vn[k]) ok = false;
+                std::set<int64_t> starts;
+                for (auto& x : ins) starts.insert(x.offset);
+                starts.insert((int64_t)b.code.size());
+                for (auto& e : b.exceptions)
+                    if (!starts.count(e.from) || !starts.count(e.to) || !starts.count(e.target)) ok = false;
+                // the instructions other than the inserted nops are the same, in order
+                size_t n = 0;
+                for (auto& x : ins) n += x.op != OP_NOP;
+                size_t m = 0;
+                for (auto& x : old) m += x.op != OP_NOP;
+                if (n != m) ok = false;
+                if (!ok) {
+                    if (bad++ < 2) {
+                        std::printf("bad: %s, method %u: %s\n", kv.second.name().c_str(), b0.method, error.c_str());
+                        for (auto& x : old) {
+                            std::printf("  %4u %-14s", x.offset, abc_op_name(x.op));
+                            for (auto v : x.args) std::printf(" %lld", (long long)v);
+                            std::printf("\n");
+                        }
+                    }
+                }
+            }
+    }
+    std::printf("%zu bodies, %zu bad\n", bodies, bad);
+    return bad ? 1 : 0;
+}
+
+// hash-text <file> <class>: what the hash of a class is taken of, to find out why `where` tells two copies apart
+static int cmd_hash_text(const std::vector<std::string>& a) {
+    UiIndex idx;
+    std::vector<Abc> abcs;
+    if (!load_index(a, idx) || !open_file(idx, a[1], abcs)) return 1;
+    for (auto& abc : abcs) {
+        int k = abc.find_class(a[2]);
+        if (k >= 0) { std::printf("%s\n", abc_class_text(abc, k).c_str()); return 0; }
+    }
+    return 1;
 }
 
 int main(int argc, char** argv) {
@@ -952,101 +1112,11 @@ int main(int argc, char** argv) {
     const std::string& c = a[0];
     if (c == "version") { std::printf("UIXL %s\n", UIXL_VERSION); return 0; }
     if (c == "list") return cmd_list(a);
-    if (c == "patch" && a.size() >= 3) {
-        // patch <in.redswf> <out.redswf> --mod <name> <code.abc> ... --hook <class>.<method>=<kind>:<mod>:<function> ...
-        std::vector<ModCode> mods;
-        std::vector<HookSpec> hooks;
-        for (size_t i = 3; i < a.size(); i++) {
-            if (a[i] == "--mod" && i + 2 < a.size()) {
-                ModCode m{a[i + 1], {}, {}};
-                Bytes data;
-                if (!read_file(a[i + 2], data)) { std::fprintf(stderr, "cannot read %s\n", a[i + 2].c_str()); return 1; }
-                if (data.size() > 3 && (data[0] == 'F' || data[0] == 'C') && data[1] == 'W' && data[2] == 'S') {
-                    // a mod's .swf: its code blocks, its graphics with the first
-                    ModSwf ms;
-                    std::string error;
-                    if (!read_mod_swf(data, ms, error)) { std::fprintf(stderr, "%s: %s\n", a[i + 2].c_str(), error.c_str()); return 1; }
-                    for (size_t k = 0; k < ms.abcs.size(); k++)
-                        mods.push_back({a[i + 1], ms.abcs[k], k ? std::vector<SwfTag>{} : ms.graphics, ms.fps});
-                } else {
-                    m.abc = std::move(data);
-                    mods.push_back(std::move(m));
-                }
-                i += 2;
-            } else if (a[i] == "--texture" && i + 1 < a.size()) {   // <name>=<mod>:<image file>
-                const std::string& t = a[++i];
-                size_t eq = t.find('='), colon = eq == std::string::npos ? eq : t.find(':', eq);
-                if (colon == std::string::npos) { std::fprintf(stderr, "bad --texture %s (name=mod:image)\n", t.c_str()); return 2; }
-                hooks.push_back({"", t.substr(0, eq), "texture", t.substr(eq + 1, colon - eq - 1), t.substr(colon + 1)});
-            } else if (a[i] == "--hook" && i + 1 < a.size()) {
-                const std::string& h = a[++i];
-                size_t eq = h.find('='), sp = h.find(' ');
-                size_t dot = h.rfind('.', sp < eq ? sp : eq);   // a key may hold dots after a space ("const 1.5")
-                auto parts = split(eq == std::string::npos ? "" : h.substr(eq + 1), ':');
-                if (eq == std::string::npos || dot == std::string::npos || parts.size() != 3) {
-                    std::fprintf(stderr, "bad --hook %s (class.method=kind:mod:function)\n", h.c_str());
-                    return 2;
-                }
-                // !set: the value as the build has it ("60" -> "n:60", "'abc'" -> "s:abc")
-                std::string fn = parts[0] == "set" ? const_literal(parts[2]) : parts[2];
-                hooks.push_back({h.substr(0, dot), h.substr(dot + 1, eq - dot - 1), parts[0], parts[1], fn});
-            } else {
-                std::fprintf(stderr, "unknown argument %s\n", a[i].c_str());
-                return 2;
-            }
-        }
-        Bytes in, out;
-        if (!read_file(a[1], in)) { std::fprintf(stderr, "cannot read %s\n", a[1].c_str()); return 1; }
-        std::vector<std::string> errors, notes;
-        bool ok = patch_ui_file(in, hooks, mods, out, errors, notes);
-        for (auto& n : notes)
-            if (!starts_with(n, "fingerprint: ")) std::printf("note: %s\n", n.c_str());
-        for (auto& e : errors) std::printf("error: %s\n", e.c_str());
-        if (!ok) return 1;
-        if (!write_file(a[2], out.data(), out.size())) { std::fprintf(stderr, "cannot write %s\n", a[2].c_str()); return 1; }
-        std::printf("%s: %zu hooks, %zu mods\n", a[2].c_str(), hooks.size(), mods.size());
-        return errors.empty() ? 0 : 1;
-    }
-    if (c == "runtime") {   // the embedded runtime: version, source hash; with a path, its ABC written there
-        Bytes abc = runtime_abc();
-        Abc parsed;
-        std::string error;
-        if (!parsed.read(abc, error)) { std::fprintf(stderr, "embedded runtime: %s\n", error.c_str()); return 1; }
-        std::printf("runtime %s, %zu bytes, %zu classes, sources %s\n", RUNTIME_VERSION, abc.size(),
-                    parsed.instances.size(), RUNTIME_SOURCES_SHA256);
-        if (a.size() == 2 && !write_file(a[1], abc.data(), abc.size())) { std::fprintf(stderr, "cannot write %s\n", a[1].c_str()); return 1; }
-        return 0;
-    }
-    if (c == "pack-content" && a.size() == 3) {   // loose files below a folder -> blob0.bundle + metadata.store
-        std::map<std::string, Bytes> files;
-        for (auto& f : scan_files(a[1], "", true)) {
-            Bytes b;
-            if (!read_file(f.path, b)) { std::fprintf(stderr, "cannot read %s\n", f.path.c_str()); return 1; }
-            files[f.path.substr(a[1].size() + 1)] = std::move(b);
-        }
-        std::string error;
-        if (!write_content(a[2], files, error)) { std::fprintf(stderr, "%s\n", error.c_str()); return 1; }
-        std::printf("%zu files\n", files.size());
-        return 0;
-    }
+    if (c == "patch" && a.size() >= 3) return cmd_patch(a);
+    if (c == "runtime") return cmd_runtime(a);
+    if (c == "pack-content" && a.size() == 3) return cmd_pack_content(a);
     if (c == "mods" && a.size() >= 2) return cmd_mods(a);
-    if (c == "build") {
-        BuildOptions opt;
-        opt.game = arg(a, "--game");
-        if (opt.game.empty()) opt.game = find_game();
-        if (!is_game(opt.game)) { std::fprintf(stderr, "the game folder was not found; add --game \"<game folder>\"\n"); return 2; }
-        opt.mods_dir = arg(a, "--mods");
-        opt.out_mod = arg(a, "--out");
-        if (opt.mods_dir.empty() || opt.out_mod.empty()) return usage();
-        opt.mods_settings = arg(a, "--settings");
-        opt.modio_dir = arg(a, "--modio");
-        opt.force = std::find(a.begin(), a.end(), "--force") != a.end();
-        opt.log = [](const std::string& m) { std::printf("%s\n", m.c_str()); };
-        BuildResult r = build(opt);
-        if (!r.built) return 0;
-        std::printf("%s", r.report.c_str());
-        return r.ok && !r.errors ? 0 : 1;
-    }
+    if (c == "build") return cmd_build(a);
     if (c == "compile" && a.size() >= 3) return cmd_compile(a);
     if (c == "new" && a.size() >= 4) return cmd_new(a);
     if (c == "check" && a.size() >= 2) return cmd_check(a);
@@ -1059,77 +1129,8 @@ int main(int argc, char** argv) {
     if (c == "game-classes") return cmd_game_classes(a);   // tests: the game's UI classes and their copies
     if (c == "uixl-ws") { std::printf("%s", uixl_script("", 0, 0).c_str()); return 0; }   // tests: the script UIXL writes
     if (c == "where-set" && a.size() >= 3) return cmd_where_set(a);
-    if (c == "insert-check") {   // not in the usage: code before every return of every method of the game
-        UiIndex idx;
-        if (!load_index(a, idx)) return 2;
-        size_t bodies = 0, bad = 0;
-        for (auto& kv : idx.files) {
-            std::vector<Abc> abcs;
-            std::string error;
-            if (!ui_read_abcs(kv.second.sources.front().entry, abcs, error)) continue;
-            for (auto& abc : abcs)
-                for (auto& b0 : abc.bodies) {
-                    AbcBody b = b0;
-                    bodies++;
-                    std::vector<AbcInstr> ins;
-                    bool ok = abc_insert_before(b, 0x47, {0x02, 0x02}, error) && abc_insert_before(b, 0x48, {0x02}, error) &&
-                              abc_decode(b.code, ins, error);
-                    std::vector<AbcInstr> old;
-                    abc_decode(b0.code, old, error);
-                    // each branch target is an instruction, unless it was none before (dead branches, abc_code.cpp)
-                    auto valid = [](const std::vector<AbcInstr>& list, size_t end) {
-                        std::set<int64_t> starts;
-                        for (auto& x : list) starts.insert(x.offset);
-                        starts.insert((int64_t)end);
-                        std::vector<bool> v;
-                        for (auto& x : list) {
-                            if (x.op >= 0x0C && x.op <= 0x1A) v.push_back(starts.count(x.offset + x.size + x.args[0]) > 0);
-                            if (x.op == 0x1B)
-                                for (size_t k = 0; k < x.args.size(); k++)
-                                    if (k != 1) v.push_back(starts.count(x.offset + x.args[k]) > 0);
-                        }
-                        return v;
-                    };
-                    std::vector<bool> vo = valid(old, b0.code.size()), vn = valid(ins, b.code.size());
-                    if (vo.size() != vn.size()) ok = false;
-                    for (size_t k = 0; ok && k < vo.size(); k++)
-                        if (vo[k] && !vn[k]) ok = false;
-                    std::set<int64_t> starts;
-                    for (auto& x : ins) starts.insert(x.offset);
-                    starts.insert((int64_t)b.code.size());
-                    for (auto& e : b.exceptions)
-                        if (!starts.count(e.from) || !starts.count(e.to) || !starts.count(e.target)) ok = false;
-                    // the instructions other than the inserted nops are the same, in order
-                    size_t n = 0;
-                    for (auto& x : ins) n += x.op != 0x02;
-                    size_t m = 0;
-                    for (auto& x : old) m += x.op != 0x02;
-                    if (n != m) ok = false;
-                    if (!ok) {
-                        if (bad++ < 2) {
-                            std::printf("bad: %s, method %u: %s\n", kv.second.name().c_str(), b0.method, error.c_str());
-                            for (auto& x : old) {
-                                std::printf("  %4u %-14s", x.offset, abc_op_name(x.op));
-                                for (auto v : x.args) std::printf(" %lld", (long long)v);
-                                std::printf("\n");
-                            }
-                        }
-                    }
-                }
-        }
-        std::printf("%zu bodies, %zu bad\n", bodies, bad);
-        return bad ? 1 : 0;
-    }
-    if (c == "hash-text" && a.size() >= 3) {   // not in the usage: diagnosis of `where`
-        UiIndex idx;
-        std::vector<Abc> abcs;
-        if (!load_index(a, idx) || !open_file(idx, a[1], abcs)) return 1;
-        for (auto& abc : abcs) {
-            int k = abc.find_class(a[2]);
-            if (k >= 0) { std::printf("%s\n", abc_class_text(abc, k).c_str()); return 0; }
-        }
-        return 1;
-    }
+    if (c == "insert-check") return cmd_insert_check(a);
+    if (c == "hash-text" && a.size() >= 3) return cmd_hash_text(a);
     if (c == "yaml" && a.size() == 2) return cmd_yaml(a[1]);
     if (c == "unpack" && a.size() >= 3) return cmd_unpack(a);
     if (c == "pack" && a.size() == 4) return cmd_pack(a[1], a[2], a[3]);

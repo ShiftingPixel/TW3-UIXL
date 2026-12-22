@@ -12,10 +12,16 @@ swf:
       red.game.witcher3.hud.Hud:
         configUi: !after mods.hooka.HookA.afterHudConfig
         hudName: !after mods.hooka.HookA.afterHudConfig
+        configUI call dispatchEvnt: !before mods.hooka.HookA.afterHudConfig
+        configUI const 12345: !set 1
+        override nope: !after mods.hooka.HookA.afterHudConfig
+        override configUI: !after mods.hooka.HookA.afterHudConfig
       red.game.witcher3.hud.HudModuleManager:
         FindModuleByName: !after mods.hooka.HookA.wrapFind
         FindModuleByFilename: !add mods.hooka.HookA.afterHudConfig
   "*":
     class:
+      red.core.CoreMenu:
+        noSuchMethodAnywhere: !after mods.hooka.HookA.afterHudConfig
       red.game.witcher3.hud.NoSuchModule:
         configUI: !after mods.hooka.HookA.afterHudConfig

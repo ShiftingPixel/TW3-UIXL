@@ -22,23 +22,49 @@
 
 namespace uixl {
 
-namespace {
+// ----- emitting code -----
 
-const uint8_t OP_GETLOCAL0 = 0xD0, OP_PUSHSCOPE = 0x30, OP_GETLEX = 0x60, OP_PUSHSTRING = 0x2C, OP_GETLOCAL = 0x62,
-              OP_GETPROPERTY = 0x66, OP_NEWARRAY = 0x56, OP_CALLPROPERTY = 0x46, OP_COERCE = 0x80,
-              OP_RETURNVALUE = 0x48, OP_RETURNVOID = 0x47, OP_POP = 0x29;
-
-void u30(Bytes& b, uint32_t v) {
-    do {
-        uint8_t x = v & 0x7F;
-        v >>= 7;
-        b.push_back(v ? (x | 0x80) : x);
-    } while (v);
+void emit_u30(Bytes& code, uint32_t v) {
+    for (; v > 0x7F; v >>= 7) code.push_back((uint8_t)(v & 0x7F) | 0x80);
+    code.push_back((uint8_t)v);
 }
 
-void getlocal(Bytes& b, uint32_t n) {
-    if (n < 4) b.push_back((uint8_t)(OP_GETLOCAL0 + n));
-    else { b.push_back(OP_GETLOCAL); u30(b, n); }
+void emit_getlocal(Bytes& code, uint32_t n) {
+    if (n < 4) { code.push_back((uint8_t)(OP_GETLOCAL0 + n)); return; }
+    code.push_back(OP_GETLOCAL);
+    emit_u30(code, n);
+}
+
+void emit_setlocal(Bytes& code, uint32_t n) {
+    if (n < 4) { code.push_back((uint8_t)(OP_SETLOCAL0 + n)); return; }
+    code.push_back(OP_SETLOCAL);
+    emit_u30(code, n);
+}
+
+void emit_hooks(Abc& a, Bytes& code, const std::string& chain) {
+    code.push_back(OP_GETLEX);
+    emit_u30(code, a.qname(a.ns(ABC_PACKAGE_NS, "uixl"), "Hooks"));
+    code.push_back(OP_PUSHSTRING);
+    emit_u30(code, a.string(chain));
+    code.push_back(OP_GETLOCAL0);
+}
+
+void emit_call(Abc& a, Bytes& code, uint8_t op, const char* function, uint32_t args) {
+    code.push_back(op);
+    emit_u30(code, a.qname(a.ns(ABC_PACKAGE_NS, ""), function));
+    emit_u30(code, args);
+}
+
+namespace {
+
+// the n arguments of the method as one array, with ...rest: .concat(rest)
+void emit_arguments(Abc& a, Bytes& code, uint32_t n, bool rest) {
+    for (uint32_t i = 1; i <= n; i++) emit_getlocal(code, i);
+    code.push_back(OP_NEWARRAY);
+    emit_u30(code, n);
+    if (!rest) return;
+    emit_getlocal(code, n + 1);
+    emit_call(a, code, OP_CALLPROPERTY, "concat", 1);
 }
 
 uint32_t new_method(Abc& a, const AbcMethod& sig, uint8_t flags, Bytes code, uint32_t max_stack, uint32_t locals,
@@ -61,146 +87,12 @@ uint32_t new_method(Abc& a, const AbcMethod& sig, uint8_t flags, Bytes code, uin
     return index;
 }
 
-}  // namespace
-
-bool add_constructor_hook(Abc& a, int k, const std::string& chain, std::string& error);
-
-bool add_trampoline(Abc& a, const std::string& cls, const std::string& method, const std::string& chain,
-                    std::string& error) {
-    int k = a.find_class(cls);
-    if (k < 0) { error = "class " + cls + " not found"; return false; }
-    if (method == "constructor") return add_constructor_hook(a, k, chain, error);
-    // the key: "name", "get name", "set name", "static name"
-    int kind = ABC_METHOD;
-    std::string name = method, tag;
-    bool is_static = false;
-    if (starts_with(method, "get ")) { kind = ABC_GETTER; name = method.substr(4); tag = "get$"; }
-    else if (starts_with(method, "set ")) { kind = ABC_SETTER; name = method.substr(4); tag = "set$"; }
-    else if (starts_with(method, "static ")) { is_static = true; name = method.substr(7); tag = "static$"; }
-    std::vector<AbcTrait>& traits = is_static ? a.classes[k].traits : a.instances[k].traits;
-    AbcTrait* t = a.find_trait(traits, name, kind);
-    if (!t) {
-        if (a.find_trait(traits, name))
-            error = cls + "." + name + " is not a" + (kind == ABC_GETTER ? " getter" : kind == ABC_SETTER ? " setter" : " method");
-        else
-            error = cls + " has no " + (is_static ? "static " : "") + (kind == ABC_GETTER ? "getter " : kind == ABC_SETTER ? "setter " : "method ") + name;
-        return false;
-    }
-    if (a.name_of(t->name).rfind("uixl$", 0) == 0) { error = "already hooked"; return false; }
-    AbcBody* body = a.body_of(t->index);
-    if (!body) { error = cls + "." + method + " has no body (native or interface)"; return false; }
-    AbcMethod sig = a.methods[t->index];
-    uint32_t init_scope = body->init_scope;
-    uint32_t old_name = t->name;
-    uint8_t attrs = t->attrs & (ABC_ATTR_FINAL | ABC_ATTR_OVERRIDE);
-    uint32_t disp = t->slot_id;
-
-    uint32_t orig = a.qname(a.ns(ABC_PRIVATE_NS, "uixl"), "uixl$orig$" + tag + name);
-    t->name = orig;
-    t->kind = ABC_METHOD;   // a getter's or setter's body as a plain method: the trampoline takes it as a function
-    t->attrs &= ~(ABC_ATTR_OVERRIDE | ABC_ATTR_FINAL);
-    t->slot_id = 0;
-
-    uint32_t n = (uint32_t)sig.params.size();
-    bool rest = sig.flags & ABC_NEED_REST;
-    bool is_void = sig.ret && a.full_name_of(sig.ret) == "void";
-    // only !before and !after (no wrap, no replace) and a fixed number of arguments: the trampoline calls the original
-    // itself, between Hooks.before and Hooks.after, with one array of the arguments for both; no bound original
-    bool has_before = chain.find(";b|") != std::string::npos, has_after = chain.find(";a|") != std::string::npos;
-    bool direct = !rest && chain.find(";w|") == std::string::npos && chain.find(";r|") == std::string::npos;
-    if (direct) {
-        const uint8_t OP_SETLOCAL = 0x63, OP_CALLPROPVOID = 0x4F, OP_PUSHUNDEFINED = 0x21;
-        uint32_t arr = n + 1, res = n + 2;
-        auto local_set = [&](Bytes& b, uint32_t i) { b.push_back(OP_SETLOCAL); u30(b, i); };
-        auto local_get = [&](Bytes& b, uint32_t i) { b.push_back(OP_GETLOCAL); u30(b, i); };
-        Bytes c{OP_GETLOCAL0, OP_PUSHSCOPE};
-        for (uint32_t i = 1; i <= n; i++) getlocal(c, i);
-        c.push_back(OP_NEWARRAY);
-        u30(c, n);
-        local_set(c, arr);
-        auto hooks_call = [&](const char* fn) {
-            c.push_back(OP_GETLEX);
-            u30(c, a.qname(a.ns(ABC_PACKAGE_NS, "uixl"), "Hooks"));
-            c.push_back(OP_PUSHSTRING);
-            u30(c, a.string(chain));
-            getlocal(c, 0);
-            local_get(c, arr);
-            c.push_back(OP_CALLPROPVOID);
-            u30(c, a.qname(a.ns(ABC_PACKAGE_NS, ""), fn));
-            u30(c, 3);
-        };
-        if (has_before) hooks_call("before");
-        getlocal(c, 0);
-        for (uint32_t i = 1; i <= n; i++) getlocal(c, i);
-        if (is_void) {
-            c.push_back(OP_CALLPROPVOID);
-            u30(c, orig);
-            u30(c, n);
-            c.push_back(OP_PUSHUNDEFINED);
-        } else {
-            c.push_back(OP_CALLPROPERTY);
-            u30(c, orig);
-            u30(c, n);
-        }
-        local_set(c, res);
-        if (has_after) hooks_call("after");
-        if (is_void) c.push_back(OP_RETURNVOID);
-        else {
-            local_get(c, res);
-            if (sig.ret) { c.push_back(OP_COERCE); u30(c, sig.ret); }
-            c.push_back(OP_RETURNVALUE);
-        }
-        uint32_t m = new_method(a, sig, sig.flags & ABC_HAS_OPTIONAL, std::move(c), 4 + std::max<uint32_t>(n, 1), n + 3,
-                                init_scope);
-        AbcTrait nt;
-        nt.name = old_name;
-        nt.kind = (uint8_t)kind;
-        nt.attrs = attrs;
-        nt.slot_id = disp;
-        nt.index = m;
-        traits.push_back(nt);
-        return true;
-    }
-    Bytes c{OP_GETLOCAL0, OP_PUSHSCOPE};
-    c.push_back(OP_GETLEX);
-    u30(c, a.qname(a.ns(ABC_PACKAGE_NS, "uixl"), "Hooks"));
-    c.push_back(OP_PUSHSTRING);
-    u30(c, a.string(chain));
-    getlocal(c, 0);
-    getlocal(c, 0);
-    c.push_back(OP_GETPROPERTY);
-    u30(c, orig);
-    for (uint32_t i = 1; i <= n; i++) getlocal(c, i);
-    c.push_back(OP_NEWARRAY);
-    u30(c, n);
-    if (rest) {
-        getlocal(c, n + 1);
-        c.push_back(OP_CALLPROPERTY);
-        u30(c, a.qname(a.ns(ABC_PACKAGE_NS, ""), "concat"));
-        u30(c, 1);
-    }
-    c.push_back(OP_CALLPROPERTY);
-    u30(c, a.qname(a.ns(ABC_PACKAGE_NS, ""), "call"));
-    u30(c, 4);
-    if (is_void) {
-        c.push_back(OP_POP);
-        c.push_back(OP_RETURNVOID);
-    } else {
-        if (sig.ret) { c.push_back(OP_COERCE); u30(c, sig.ret); }
-        c.push_back(OP_RETURNVALUE);
-    }
-    // stack: Hooks, chain, this, original, then args (or the array and rest)
-    uint32_t max_stack = 4 + std::max<uint32_t>(n, 1) + (rest ? 1 : 0);
-    uint32_t m = new_method(a, sig, sig.flags & (ABC_NEED_REST | ABC_HAS_OPTIONAL), std::move(c), max_stack,
-                            n + 1 + (rest ? 1 : 0), init_scope);
-    AbcTrait nt;
-    nt.name = old_name;
-    nt.kind = (uint8_t)kind;
-    nt.attrs = attrs;
-    nt.slot_id = disp;
-    nt.index = m;
-    traits.push_back(nt);   // (t may be invalid now: traits can have moved)
-    return true;
+void add_public_method(Abc& a, int cls, const std::string& name, uint32_t method) {
+    AbcTrait t;
+    t.name = a.qname(a.ns(ABC_PACKAGE_NS, ""), name);
+    t.kind = ABC_METHOD;
+    t.index = method;
+    a.instances[cls].traits.push_back(t);
 }
 
 // constructor !after: before each returnvoid of the instance initializer, uixl.Hooks.after(chain, this, [args])
@@ -213,25 +105,92 @@ bool add_constructor_hook(Abc& a, int k, const std::string& chain, std::string& 
     uint32_t n = (uint32_t)sig.params.size();
     bool rest = sig.flags & ABC_NEED_REST;
     if (sig.flags & ABC_NEED_ARGUMENTS) { error = "the constructor uses 'arguments' (not supported)"; return false; }
-    Bytes c{OP_GETLEX};
-    u30(c, a.qname(a.ns(ABC_PACKAGE_NS, "uixl"), "Hooks"));
-    c.push_back(OP_PUSHSTRING);
-    u30(c, a.string(chain));
-    getlocal(c, 0);
-    for (uint32_t i = 1; i <= n; i++) getlocal(c, i);
-    c.push_back(OP_NEWARRAY);
-    u30(c, n);
-    if (rest) {
-        getlocal(c, n + 1);
-        c.push_back(OP_CALLPROPERTY);
-        u30(c, a.qname(a.ns(ABC_PACKAGE_NS, ""), "concat"));
-        u30(c, 1);
-    }
-    c.push_back(0x4F);   // callpropvoid
-    u30(c, a.qname(a.ns(ABC_PACKAGE_NS, ""), "after"));
-    u30(c, 3);
+    Bytes c;
+    emit_hooks(a, c, chain);
+    emit_arguments(a, c, n, rest);
+    emit_call(a, c, OP_CALLPROPVOID, "after", 3);
     if (!abc_insert_before(*body, OP_RETURNVOID, c, error)) { error = "the constructor's code: " + error; return false; }
     body->max_stack = std::max<uint32_t>(body->max_stack, 3 + std::max<uint32_t>(n, 1) + (rest ? 1 : 0));
+    return true;
+}
+
+}  // namespace
+
+bool add_trampoline(Abc& a, const std::string& cls, const std::string& method, const std::string& chain,
+                    std::string& error) {
+    int k = a.find_class(cls);
+    if (k < 0) { error = "class " + cls + " not found"; return false; }
+    if (method == "constructor") return add_constructor_hook(a, k, chain, error);
+    const MemberKey key = parse_member_key(method);
+    std::vector<AbcTrait>& traits = key.is_static ? a.classes[k].traits : a.instances[k].traits;
+    AbcTrait* t = a.find_trait(traits, key.name, key.kind);
+    if (!t) {
+        const std::string kind = key.kind == ABC_GETTER ? "getter" : key.kind == ABC_SETTER ? "setter" : "method";
+        if (a.find_trait(traits, key.name)) error = cls + "." + key.name + " is not a " + kind;
+        else error = cls + " has no " + (key.is_static ? "static " : "") + kind + " " + key.name;
+        return false;
+    }
+    if (starts_with(a.name_of(t->name), "uixl$")) { error = "already hooked"; return false; }
+    AbcBody* body = a.body_of(t->index);
+    if (!body) { error = cls + "." + method + " has no body (native or interface)"; return false; }
+    const AbcMethod sig = a.methods[t->index];
+    const uint32_t init_scope = body->init_scope;
+    AbcTrait hooked = *t;   // the new method under the old name
+    hooked.attrs &= ABC_ATTR_FINAL | ABC_ATTR_OVERRIDE;
+    hooked.metadata.clear();
+
+    const char* tag = key.kind == ABC_GETTER ? "get$" : key.kind == ABC_SETTER ? "set$" : key.is_static ? "static$" : "";
+    const uint32_t orig = a.qname(a.ns(ABC_PRIVATE_NS, "uixl"), "uixl$orig$" + (tag + key.name));
+    t->name = orig;
+    t->kind = ABC_METHOD;   // a getter's or setter's body as a plain method: the trampoline takes it as a function
+    t->attrs &= ~(ABC_ATTR_OVERRIDE | ABC_ATTR_FINAL);
+    t->slot_id = 0;
+
+    const uint32_t n = (uint32_t)sig.params.size();
+    const bool rest = sig.flags & ABC_NEED_REST;
+    const bool is_void = sig.ret && a.full_name_of(sig.ret) == "void";
+    // only !before and !after (no wrap, no replace) and a fixed number of arguments: the trampoline calls the original
+    // itself, between Hooks.before and Hooks.after, with one array of the arguments for both; no bound original
+    const bool direct = !rest && chain.find(";w|") == std::string::npos && chain.find(";r|") == std::string::npos;
+    Bytes c{OP_GETLOCAL0, OP_PUSHSCOPE};
+    uint32_t locals = n + 1 + (rest ? 1 : 0);
+    if (direct) {
+        const uint32_t arr = n + 1, res = n + 2;
+        locals = n + 3;
+        auto hooks_call = [&](const char* fn) {
+            emit_hooks(a, c, chain);
+            emit_getlocal(c, arr);
+            emit_call(a, c, OP_CALLPROPVOID, fn, 3);
+        };
+        emit_arguments(a, c, n, false);
+        emit_setlocal(c, arr);
+        if (chain.find(";b|") != std::string::npos) hooks_call("before");
+        for (uint32_t i = 0; i <= n; i++) emit_getlocal(c, i);
+        c.push_back(is_void ? OP_CALLPROPVOID : OP_CALLPROPERTY);
+        emit_u30(c, orig);
+        emit_u30(c, n);
+        if (!is_void) emit_setlocal(c, res);
+        if (chain.find(";a|") != std::string::npos) hooks_call("after");
+        if (!is_void) emit_getlocal(c, res);
+    } else {
+        emit_hooks(a, c, chain);
+        c.push_back(OP_GETLOCAL0);
+        c.push_back(OP_GETPROPERTY);
+        emit_u30(c, orig);
+        emit_arguments(a, c, n, rest);
+        emit_call(a, c, OP_CALLPROPERTY, "call", 4);
+        if (is_void) c.push_back(OP_POP);
+    }
+    if (is_void) {
+        c.push_back(OP_RETURNVOID);
+    } else {
+        if (sig.ret) { c.push_back(OP_COERCE); emit_u30(c, sig.ret); }
+        c.push_back(OP_RETURNVALUE);
+    }
+    // stack: Hooks, chain, this, original, then args (or the array and rest)
+    const uint32_t max_stack = 4 + std::max<uint32_t>(n, 1) + (rest ? 1 : 0);
+    hooked.index = new_method(a, sig, sig.flags & (ABC_NEED_REST | ABC_HAS_OPTIONAL), std::move(c), max_stack, locals, init_scope);
+    traits.push_back(hooked);
     return true;
 }
 
@@ -254,31 +213,21 @@ bool add_accessors(Abc& a, const std::string& cls, std::string& error) {
     ml.kind = ABC_MULTINAME_L;
     ml.ns_set = a.ns_set(nss);
     uint32_t mnl = a.multiname(ml);
-    // the scope depth of the class's own methods
-    uint32_t scope = 0;
-    for (auto& t : a.instances[k].traits)
-        if (t.kind == ABC_METHOD || t.kind == ABC_GETTER || t.kind == ABC_SETTER)
-            if (AbcBody* b = a.body_of(t.index)) scope = std::max(scope, b->init_scope);
-    if (AbcBody* b = a.body_of(a.instances[k].iinit)) scope = std::max(scope, b->init_scope);
+    const uint32_t scope = a.method_scope(k);
     AbcMethod sig;
     sig.params = {0};
-    Bytes get{OP_GETLOCAL0, OP_PUSHSCOPE, OP_GETLOCAL0, 0xD1, OP_GETPROPERTY};
-    u30(get, mnl);
+    Bytes get{OP_GETLOCAL0, OP_PUSHSCOPE, OP_GETLOCAL0, OP_GETLOCAL0 + 1, OP_GETPROPERTY};
+    emit_u30(get, mnl);
     get.push_back(OP_RETURNVALUE);
-    uint32_t g = new_method(a, sig, 0, get, 2, 2, scope);
+    uint32_t getter = new_method(a, sig, 0, get, 2, 2, scope);
     sig.params = {0, 0};
     sig.ret = a.qname(pub, "void");
-    Bytes set{OP_GETLOCAL0, OP_PUSHSCOPE, OP_GETLOCAL0, 0xD1, 0xD2, 0x61 /* setproperty */};
-    u30(set, mnl);
+    Bytes set{OP_GETLOCAL0, OP_PUSHSCOPE, OP_GETLOCAL0, OP_GETLOCAL0 + 1, OP_GETLOCAL0 + 2, OP_SETPROPERTY};
+    emit_u30(set, mnl);
     set.push_back(OP_RETURNVOID);
-    uint32_t s = new_method(a, sig, 0, set, 3, 3, scope);
-    for (auto& [name, m] : {std::pair<std::string, uint32_t>{"uixl$get$" + key, g}, {"uixl$set$" + key, s}}) {
-        AbcTrait t;
-        t.name = a.qname(pub, name);
-        t.kind = ABC_METHOD;
-        t.index = m;
-        a.instances[k].traits.push_back(t);
-    }
+    uint32_t setter = new_method(a, sig, 0, set, 3, 3, scope);
+    add_public_method(a, k, "uixl$get$" + key, getter);
+    add_public_method(a, k, "uixl$set$" + key, setter);
     return true;
 }
 
@@ -290,29 +239,13 @@ bool add_method(Abc& a, const std::string& cls, const std::string& method, const
         error = cls + " has a member " + method + " already (!add makes a new one)";
         return false;
     }
-    uint32_t scope = 0;
-    for (auto& t : a.instances[k].traits)
-        if (t.kind == ABC_METHOD)
-            if (AbcBody* b = a.body_of(t.index)) scope = std::max(scope, b->init_scope);
-    if (AbcBody* b = a.body_of(a.instances[k].iinit)) scope = std::max(scope, b->init_scope);
     // public function <method>(...rest):* { return uixl.Hooks.added(chain, this, rest); }
-    Bytes c{OP_GETLOCAL0, OP_PUSHSCOPE, OP_GETLEX};
-    u30(c, a.qname(a.ns(ABC_PACKAGE_NS, "uixl"), "Hooks"));
-    c.push_back(OP_PUSHSTRING);
-    u30(c, a.string(chain));
-    c.push_back(OP_GETLOCAL0);
-    c.push_back(0xD1);
-    c.push_back(OP_CALLPROPERTY);
-    u30(c, a.qname(a.ns(ABC_PACKAGE_NS, ""), "added"));
-    u30(c, 3);
+    Bytes c{OP_GETLOCAL0, OP_PUSHSCOPE};
+    emit_hooks(a, c, chain);
+    emit_getlocal(c, 1);
+    emit_call(a, c, OP_CALLPROPERTY, "added", 3);
     c.push_back(OP_RETURNVALUE);
-    AbcMethod sig;
-    uint32_t m = new_method(a, sig, ABC_NEED_REST, std::move(c), 4, 2, scope);
-    AbcTrait t;
-    t.name = a.qname(a.ns(ABC_PACKAGE_NS, ""), method);
-    t.kind = ABC_METHOD;
-    t.index = m;
-    a.instances[k].traits.push_back(t);
+    add_public_method(a, k, method, new_method(a, AbcMethod(), ABC_NEED_REST, std::move(c), 4, 2, a.method_scope(k)));
     return true;
 }
 
@@ -438,31 +371,19 @@ bool patch_ui_file(const Bytes& redswf, const std::vector<HookSpec>& hooks, cons
     for (auto& t : targets) {
         const std::string& m = t.second;
         if (m == "validateNow" || m == "draw" || m.find("EnterFrame") != std::string::npos)
-            notes.push_back("warning: " + t.first + "." + m + " is called many times per frame; keep the hook minimal");
+            notes.push_back("warning: " + t.first + "." + m + " is called many times per frame. Keep the hook minimal");
     }
     // fingerprints of the hooked methods as the base file has them (signature and code): build.cpp compares them with
     // the last build's and warns when one changed (a game update, another mod's new base)
     for (auto& t : targets) {
-        std::string member = t.second, tag;
         InnerKey ik;
-        if (parse_inner_key(member, ik)) member = ik.member;
-        int kind = ABC_METHOD;
-        bool is_static = false;
-        if (starts_with(member, "get ")) { kind = ABC_GETTER; member = member.substr(4); }
-        else if (starts_with(member, "set ")) { kind = ABC_SETTER; member = member.substr(4); }
-        else if (starts_with(member, "static ")) { is_static = true; member = member.substr(7); }
-        for (auto& a : abcs) {
-            int k = a.find_class(t.first);
-            if (k < 0) continue;
-            uint32_t m = UINT32_MAX;
-            if (member == "constructor") m = a.instances[k].iinit;
-            else if (AbcTrait* tr = a.find_trait(is_static ? a.classes[k].traits : a.instances[k].traits, member, kind)) m = tr->index;
-            if (m == UINT32_MAX) break;
-            char hex[17];
-            std::snprintf(hex, sizeof hex, "%016llx", (unsigned long long)abc_method_hash(a, m));
-            notes.push_back("fingerprint: " + t.first + "." + t.second + " " + hex);
-            break;
-        }
+        std::string none;   // a member that is not there is reported below
+        ClassAt at = class_in(abcs, t.first);
+        int m = at.abc ? member_method(*at.abc, at.cls, parse_inner_key(t.second, ik) ? ik.member : t.second, none) : -1;
+        if (m < 0) continue;
+        char hex[17];
+        std::snprintf(hex, sizeof hex, "%016llx", (unsigned long long)abc_method_hash(*at.abc, (uint32_t)m));
+        notes.push_back("fingerprint: " + t.first + "." + t.second + " " + hex);
     }
     std::vector<bool> changed(abcs.size(), false);
     int done = 0;
@@ -491,7 +412,7 @@ bool patch_ui_file(const Bytes& redswf, const std::vector<HookSpec>& hooks, cons
                 continue;
             }
             if (h.kind == "replace" && std::any_of(list.begin(), list.end(), [](const HookSpec& x) { return x.kind == "replace"; })) {
-                notes.push_back("conflict: " + t.first + "." + t.second + " is replaced by two mods; " + h.mod +
+                notes.push_back("conflict: " + t.first + "." + t.second + " is replaced by two mods. " + h.mod +
                                 "'s replace is left out");
                 continue;
             }
@@ -524,11 +445,10 @@ bool patch_ui_file(const Bytes& redswf, const std::vector<HookSpec>& hooks, cons
             if (h.kind == "replace") replacer = h.mod;
             list.push_back(h);
         }
-        size_t k = 0;
-        while (k < abcs.size() && abcs[k].find_class(t.first) < 0) k++;
+        size_t k = block_with(t.first);
         if (k == abcs.size()) { errors.push_back("class " + t.first + " not found in the file"); continue; }
         std::string member = t.second;
-        if (starts_with(member, "override ")) {   // a method that forwards to super, then hooked like any (16b)
+        if (starts_with(member, "override ")) {   // a method that forwards to super, then hooked like any
             member = member.substr(9);
             if (!add_override(abcs, k, t.first, member, error)) { errors.push_back(error); continue; }
         }
@@ -539,11 +459,6 @@ bool patch_ui_file(const Bytes& redswf, const std::vector<HookSpec>& hooks, cons
         changed[k] = true;
         done++;
     }
-    auto block_of = [&](const std::string& cls) {
-        size_t k = 0;
-        while (k < abcs.size() && abcs[k].find_class(cls) < 0) k++;
-        return k;
-    };
     // !add: a new public method that hands its arguments to the mod's function
     std::map<std::string, std::string> added;   // class.method -> mod
     for (auto& h : hooks) {
@@ -553,7 +468,7 @@ bool patch_ui_file(const Bytes& redswf, const std::vector<HookSpec>& hooks, cons
             errors.push_back(h.mod + ": !add " + id + ": " + added[id] + " adds it too");
             continue;
         }
-        size_t k = block_of(h.cls);
+        size_t k = block_with(h.cls);
         if (k == abcs.size()) { errors.push_back("class " + h.cls + " not found in the file"); continue; }
         HookSpec r = h;
         r.kind = "replace";
@@ -570,19 +485,17 @@ bool patch_ui_file(const Bytes& redswf, const std::vector<HookSpec>& hooks, cons
     for (auto& h : hooks) {
         if (!mod_used(h.mod)) continue;
         for (std::string c = h.cls; !c.empty();) {
-            size_t k = block_of(c);
+            size_t k = block_with(c);
             if (k == abcs.size()) {
                 if (c == h.cls && h.kind == "access") errors.push_back("class " + c + " not found in the file");
                 break;
             }
             if (std::find(access.begin(), access.end(), c) == access.end()) access.push_back(c);
-            int ci = abcs[k].find_class(c);
-            uint32_t super = abcs[k].instances[ci].super_name;
-            c = super ? abcs[k].full_name_of(super) : "";
+            c = abcs[k].super_of(abcs[k].find_class(c));
         }
     }
     for (auto& c : access) {
-        size_t k = block_of(c);
+        size_t k = block_with(c);
         if ((abcs[k].instances[abcs[k].find_class(c)].flags & ABC_CLASS_INTERFACE)) continue;
         if (!add_accessors(abcs[k], c, error)) { errors.push_back(error); continue; }
         changed[k] = true;
@@ -590,6 +503,7 @@ bool patch_ui_file(const Bytes& redswf, const std::vector<HookSpec>& hooks, cons
     // texture: an image of a mod replaces a texture of the file; the first in the order wins
     std::map<int, Bytes> replaced;
     std::map<std::string, std::string> tex_by;   // texture linkage -> mod
+    const std::vector<SwfTexture> textures = plain ? std::vector<SwfTexture>() : swf_textures(r);
     bool code = done || !access.empty();
     for (auto& h : hooks) {
         if (h.kind != "texture") continue;
@@ -598,21 +512,16 @@ bool patch_ui_file(const Bytes& redswf, const std::vector<HookSpec>& hooks, cons
         // the {...} of the game's export, which changes with a patch
         std::string want = texture_key(h.method), linkage;
         SwfTag* image = nullptr;
-        for (auto& t : w.tags) {
-            if (t.code != 1009 || t.payload.size() < 11) continue;
-            const Bytes& p = t.payload;
-            size_t n1 = p[10];
-            if (11 + n1 >= p.size()) continue;
-            std::string exp((const char*)&p[11], n1), file;
-            size_t n2 = p[11 + n1];
-            if (12 + n1 + n2 <= p.size()) file.assign((const char*)&p[12 + n1], n2);
-            if (texture_key(exp) == want || texture_key(file) == want) { image = &t; linkage = file; break; }
-        }
-        if (!image) linkage = h.method;
-        std::vector<SwfTexture> texs = swf_textures(r);
+        ExternalImage ext;
+        for (auto& t : w.tags)
+            if (swf_external_image(t, ext) && (texture_key(ext.export_name) == want || texture_key(ext.file) == want)) {
+                image = &t;
+                break;
+            }
+        linkage = texture_key(image ? ext.file : h.method);
         const SwfTexture* tex = nullptr;
-        for (auto& x : texs)
-            if (texture_key(x.linkage) == texture_key(linkage)) tex = &x;
+        for (auto& x : textures)
+            if (texture_key(x.linkage) == linkage) tex = &x;
         if (!tex) {
             errors.push_back(h.mod + ": texture " + h.method + ": the file has no such texture (uixl-cli textures lists them)");
             continue;
@@ -631,10 +540,9 @@ bool patch_ui_file(const Bytes& redswf, const std::vector<HookSpec>& hooks, cons
         }
         if (iw != tex->width || ih != tex->height) {
             // a new size: the image tag says it too; an atlas (pieces cut out by DefineSubImage) has to keep its size
-            uint16_t id = image ? (uint16_t)(image->payload[0] | image->payload[1] << 8) : 0;
             bool atlas = false;
             for (auto& t : w.tags)
-                if (t.code == 1008 && t.payload.size() >= 4 && (t.payload[2] | t.payload[3] << 8) == id) atlas = true;
+                if (t.code == SWF_DEFINE_SUB_IMAGE && t.payload.size() >= 4 && (t.payload[2] | t.payload[3] << 8) == ext.id) atlas = true;
             if (!image || atlas) {
                 errors.push_back(h.mod + ": texture " + h.method + ": the image is " + std::to_string(iw) + " x " +
                                  std::to_string(ih) + ", the texture " + std::to_string(tex->width) + " x " +
@@ -673,7 +581,7 @@ bool patch_ui_file(const Bytes& redswf, const std::vector<HookSpec>& hooks, cons
     uint32_t next = 1;
     std::set<std::string> export_names;
     swf_walk(w.tags, [&](SwfTag& t, int) {
-        int id = t.code == 87 && t.payload.size() >= 2 ? (t.payload[0] | t.payload[1] << 8) : swf_character_id(t);
+        int id = swf_character_id(t);
         if (id >= 0 && (uint32_t)id + 1 > next) next = (uint32_t)id + 1;
         if (t.code == SWF_EXPORT_ASSETS)
             for (auto& e : swf_symbols(t)) export_names.insert(e.second);

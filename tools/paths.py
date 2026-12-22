@@ -4,12 +4,12 @@ Needed by everything:
   GAME        the game folder; found through Steam or GOG, else set it
 Optional:
   FFDEC       ffdec-cli.exe of JPEXS FFDec: builds the runtime (tools/build_runtime.py)
-  RUFFLE      ruffle.exe (Ruffle desktop): plays the runtime's logic test (tests/test_runtime_logic.py)
+  RUFFLE      ruffle.exe (Ruffle desktop): plays the runtime outside the game (tests/test_runtime_logic.py)
   REDKIT      the REDkit folder (wcc_lite)
 
 Set a path in local_paths.json in the project root (not in git), or as UIXL_<NAME>, e.g.
 
-  {"GAME": "D:/SteamLibrary/steamapps/common/The Witcher 3"}
+  {"GAME": "D:/Games/The Witcher 3"}
 
 A value may be a list (one file for several machines): the first path that exists counts (tools/local_paths.py).
 """

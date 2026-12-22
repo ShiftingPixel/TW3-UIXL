@@ -4,8 +4,13 @@ hook hudd red.game.witcher3.hud.Hud.configUI !after mods.hooka.HookA.afterHudCon
 hook hud red.game.witcher3.hud.Hudd.configUI !after mods.hooka.HookA.afterHudConfig (modGamma: uixl\hooks.yaml)
 hook hud red.game.witcher3.hud.Hud.configUi !after mods.hooka.HookA.afterHudConfig (modGamma: uixl\hooks.yaml)
 hook hud red.game.witcher3.hud.Hud.hudName !after mods.hooka.HookA.afterHudConfig (modGamma: uixl\hooks.yaml)
+hook hud red.game.witcher3.hud.Hud.configUI call dispatchEvnt !before mods.hooka.HookA.afterHudConfig (modGamma: uixl\hooks.yaml)
+hook hud red.game.witcher3.hud.Hud.configUI const 12345 !set n:1 (modGamma: uixl\hooks.yaml)
+hook hud red.game.witcher3.hud.Hud.override nope !after mods.hooka.HookA.afterHudConfig (modGamma: uixl\hooks.yaml)
+hook hud red.game.witcher3.hud.Hud.override configUI !after mods.hooka.HookA.afterHudConfig (modGamma: uixl\hooks.yaml)
 hook hud red.game.witcher3.hud.HudModuleManager.FindModuleByName !after mods.hooka.HookA.wrapFind (modGamma: uixl\hooks.yaml)
 hook hud red.game.witcher3.hud.HudModuleManager.FindModuleByFilename !add mods.hooka.HookA.afterHudConfig (modGamma: uixl\hooks.yaml)
+hook * red.core.CoreMenu.noSuchMethodAnywhere !after mods.hooka.HookA.afterHudConfig (modGamma: uixl\hooks.yaml)
 hook * red.game.witcher3.hud.NoSuchModule.configUI !after mods.hooka.HookA.afterHudConfig (modGamma: uixl\hooks.yaml)
 exit 0
 --- build: exit 1
@@ -19,13 +24,18 @@ left out (mods with errors): 1
 
 CONFLICTS: 0
 
-ERRORS: 7
+ERRORS: 12
   modGamma: uixl\hooks.yaml: swf 'hudd': no UI file hudd; did you mean hud?
   modGamma: uixl\hooks.yaml: no UI file defines red.game.witcher3.hud.NoSuchModule
   modGamma: uixl\hooks.yaml: hud has no class red.game.witcher3.hud.Hudd; did you mean red.game.witcher3.hud.Hud?
   modGamma: uixl\hooks.yaml: hud red.game.witcher3.hud.Hud.configUi: no such member; did you mean configUI?
   modGamma: uixl\hooks.yaml: hud red.game.witcher3.hud.Hud.hudName: is a getter (key 'get <name>')
+  modGamma: uixl\hooks.yaml: hud red.game.witcher3.hud.Hud.configUI call dispatchEvnt: no call dispatchEvnt in it; did you mean dispatchEvent?
+  modGamma: uixl\hooks.yaml: hud red.game.witcher3.hud.Hud.configUI const 12345: no const 12345 in it; its constants: 0, HUD_ROOT, OnConfigUI, false, true
+  modGamma: uixl\hooks.yaml: hud red.game.witcher3.hud.Hud.override nope: no base class of red.game.witcher3.hud.Hud in hud has a method nope
+  modGamma: uixl\hooks.yaml: hud red.game.witcher3.hud.Hud.override configUI: red.game.witcher3.hud.Hud defines configUI itself. Use the key 'configUI'
   modGamma: uixl\hooks.yaml: hud red.game.witcher3.hud.HudModuleManager.FindModuleByName: mods.hooka.HookA.wrapFind takes 3 argument(s), !after passes 2 (self and the method's 1)
   modGamma: uixl\hooks.yaml: hud red.game.witcher3.hud.HudModuleManager.FindModuleByFilename: !add makes a new method, but red.game.witcher3.hud.HudModuleManager has a member FindModuleByFilename
+  modGamma: uixl\hooks.yaml: panel_alchemy red.core.CoreMenu.noSuchMethodAnywhere: no such member
 
 WARNINGS: 0

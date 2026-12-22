@@ -4,20 +4,18 @@
 // outermost, its replace wins). $after: [modX] puts a mod after modX in the load order, so it wins over
 // modX, as in ItemXL. $requires, $if and several documents per file work as in ItemXL; $if knows {mod: X}, {not: ...}
 // and {any: [...]}.
-#include <cctype>
-#include <cstring>
-
 #include "uixl.hpp"
 
 #include <algorithm>
+#include <cctype>
+#include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <set>
 
 namespace fs = std::filesystem;
 
 namespace uixl {
-
-static const char* KINDS[] = {"before", "after", "wrap", "replace", "add", "set", "filter"};
 
 static std::string rel_path(const std::string& path, const std::string& dir) {
     std::string r = fs::u8path(path).lexically_relative(fs::u8path(dir)).u8string();
@@ -87,19 +85,26 @@ bool read_mod_swf(const Bytes& data, ModSwf& out, std::string& error) {
             size_t dot = full.rfind('.');
             if (full.compare(0, 5, "uixl.") != 0 || dot == std::string::npos || dot + 1 >= full.size()) continue;
             if (!std::isupper((unsigned char)full[dot + 1])) continue;
+            const size_t mark = strlen(RUNTIME_MARK);
+            if (starts_with(full, RUNTIME_MARK) && full.size() > mark && full.size() <= mark + 6 &&
+                full.find_first_not_of("0123456789", mark) == std::string::npos) {
+                out.runtime = std::max(out.runtime, std::atoi(full.c_str() + mark));
+                continue;
+            }
             if (std::find(out.uses.begin(), out.uses.end(), full) == out.uses.end()) out.uses.push_back(full);
         }
-        // what its code does (`uses` has every class of the runtime it was compiled against; code of the runtime in it
-        // is emptied when a mod is compiled)
+        // what its code does (`uses` is no help: a mod compiled by uixl-cli 1.1.1 or older names every class of the
+        // runtime, but has none of its code)
         for (auto& b : a.bodies) {
             std::vector<AbcInstr> ins;
             std::string e;
             if (out.captures || !abc_decode(b.code, ins, e)) continue;
             for (auto& x : ins) {
-                bool find = x.op == 0x5D || x.op == 0x5E || x.op == 0x60;        // findpropstrict, findproperty, getlex
-                bool call = x.op == 0x46 || x.op == 0x4F || x.op == 0x66;        // callproperty, callpropvoid, getproperty
+                bool find = x.op == OP_FINDPROPSTRICT || x.op == OP_FINDPROPERTY || x.op == OP_GETLEX;
+                bool call = x.op == OP_CALLPROPERTY || x.op == OP_CALLPROPVOID || x.op == OP_GETPROPERTY;
                 if ((!find && !call) || x.args.empty()) continue;
-                out.captures |= a.name_of((uint32_t)x.args[0]) == (find ? "TextEntry" : "capture");
+                std::string n = a.name_of((uint32_t)x.args[0]);
+                out.captures |= find ? n == "TextEntry" || n == "Focus" || n == "KeyHints" : n == "capture";
             }
         }
         out.abcs.push_back(std::move(d.abc));
@@ -111,10 +116,7 @@ bool read_mod_swf(const Bytes& data, ModSwf& out, std::string& error) {
 
 // UIXL's YAML tags, for the shared yaml.cpp: the hook kinds, !set and !filter (places inside a method)
 bool yaml_tag_known(const std::string& name) {
-    static const char* const TAGS[] = {"before", "after", "wrap", "replace", "add", "set", "filter"};
-    for (auto* t : TAGS)
-        if (name == t) return true;
-    return false;
+    return std::find(std::begin(HOOK_KINDS), std::end(HOOK_KINDS), name) != std::end(HOOK_KINDS);
 }
 
 namespace {
@@ -134,10 +136,10 @@ struct Doc {
 
 }  // namespace
 
-ModSet load_mods(const std::string& mods_dir, const ModSettings& ms, const std::vector<std::string>* order,
+ModSet load_mods(const std::string& mods_dir, const ModSettings& ms, const std::vector<std::string>* known_order,
                  const std::vector<std::vector<Found>>* files) {
     ModSet set;
-    std::vector<std::string> applied = order ? *order : mod_order(mods_dir, ms);   // winner last
+    std::vector<std::string> applied = known_order ? *known_order : mod_order(mods_dir, ms);   // winner last
     std::set<std::string> installed;
     for (auto& m : applied) installed.insert(lower(m));
 
@@ -149,7 +151,7 @@ ModSet load_mods(const std::string& mods_dir, const ModSettings& ms, const std::
         // the runtime's chain strings separate hooks with ';' (hooks.cpp): such a name would lose its hooks quietly
         if (m.find(';') != std::string::npos) {
             if (!found.empty())
-                set.errors.push_back(m + ": a mod folder with ';' in its name cannot have UIXL files; rename the folder");
+                set.errors.push_back(m + ": a mod folder with ';' in its name cannot have UIXL files. Rename the folder");
             continue;
         }
         for (auto& f : found) {
@@ -188,30 +190,12 @@ ModSet load_mods(const std::string& mods_dir, const ModSettings& ms, const std::
 
     // $after: move a mod behind the mods it names (ItemXL's way)
     {
-        std::vector<std::string> order;
-        for (auto& m : applied) order.push_back(m);
+        std::vector<std::string> order = applied;
         std::map<std::string, std::set<std::string>> after;
         for (auto& d : docs)
             for (auto& n : names_of(d.after)) after[d.mod].insert(lower(n));
-        bool moved = !after.empty();
-        for (size_t round = 0; moved && round <= order.size(); round++) {
-            moved = false;
-            for (size_t i = 0; i < order.size(); i++) {
-                auto it = after.find(order[i]);
-                if (it == after.end()) continue;
-                size_t last = i;
-                for (size_t j = i + 1; j < order.size(); j++)
-                    if (it->second.count(lower(order[j]))) last = j;
-                if (last != i) {
-                    std::string m = order[i];
-                    order.erase(order.begin() + i);
-                    order.insert(order.begin() + last, m);
-                    moved = true;
-                    break;
-                }
-            }
-        }
-        if (moved) set.errors.push_back("$after: the mods' $after lists contradict each other; the order is not changed further");
+        if (!order_after(order, after))
+            set.errors.push_back("$after: the mods' $after lists contradict each other, so the order is not changed further");
         for (auto& kv : after)
             for (auto& n : kv.second)
                 for (auto& m : applied)
@@ -252,9 +236,7 @@ ModSet load_mods(const std::string& mods_dir, const ModSettings& ms, const std::
         std::vector<std::string> missing;
         for (auto& n : names_of(d.requires_)) if (!installed.count(lower(n))) missing.push_back(n);
         if (!missing.empty()) {
-            std::string l;
-            for (auto& n : missing) l += (l.empty() ? "" : ", ") + n;
-            set.errors.push_back(where + ": needs " + l + " (not installed or disabled); this document is skipped");
+            set.errors.push_back(where + ": needs " + join(missing) + " (not installed or disabled). This document is skipped");
             continue;
         }
         // $incompatible: the author says the mod does not work with these; an error, so the whole mod is left out
@@ -264,9 +246,7 @@ ModSet load_mods(const std::string& mods_dir, const ModSettings& ms, const std::
             for (auto& m : applied)
                 if (lower(m) == lower(n)) present.push_back(m);
         if (!present.empty()) {
-            std::string l;
-            for (auto& n : present) l += (l.empty() ? "" : ", ") + n;
-            set.errors.push_back(where + ": does not work with " + l + " (installed and enabled), says its $incompatible; " +
+            set.errors.push_back(where + ": does not work with " + join(present) + " (installed and enabled), says its $incompatible. " +
                                  d.mod + " is left out. Remove or disable one of them");
             for (auto& n : present) {
                 std::string pair = d.mod + "|" + n;
@@ -306,14 +286,18 @@ ModSet load_mods(const std::string& mods_dir, const ModSettings& ms, const std::
                 if (!read_file(full, b)) e = "cannot read";
                 else read_mod_swf(b, s, e);
                 if (e.empty()) {
-                    // a mod built for a newer UIXL: name what is missing instead of failing in the game
-                    std::string missing;
-                    const std::set<std::string>& have = runtime_class_set();
+                    // a mod built for a newer UIXL: say so instead of failing in the game. The version it gives comes
+                    // first; the classes are for a mod without one
+                    if (s.runtime > std::atoi(RUNTIME_VERSION))
+                        e = "needs a newer UIXL (runtime " + std::to_string(s.runtime) + ", yours has runtime " +
+                            RUNTIME_VERSION + ")";
+                    std::vector<std::string> unknown;
                     for (auto& u : s.uses)
-                        if (!have.count(u)) missing += (missing.empty() ? "" : ", ") + u;
-                    if (!missing.empty())
-                        e = "uses " + missing + ", which this UIXL (runtime " + RUNTIME_VERSION +
-                            ") does not have; update UIXL";
+                        if (!runtime_class_set().count(u)) unknown.push_back(u);
+                    if (e.empty() && !unknown.empty())
+                        e = "needs a newer UIXL (yours does not have " + join(unknown) + ")";
+                    if (!e.empty() && std::find(set.outdated.begin(), set.outdated.end(), d.mod) == set.outdated.end())
+                        set.outdated.push_back(d.mod);
                 }
                 if (!e.empty()) { set.errors.push_back(where + ": $code " + c + ": " + e); code_ok = false; continue; }
                 for (auto& other : set.code)
@@ -362,10 +346,10 @@ ModSet load_mods(const std::string& mods_dir, const ModSettings& ms, const std::
             std::string cls = fn.substr(0, fn.rfind('.'));
             for (size_t i : code)
                 if (std::find(set.code[i].classes.begin(), set.code[i].classes.end(), cls) != set.code[i].classes.end()) {
-                    std::string have;
+                    std::vector<std::string> have;
                     for (auto& f : set.code[i].functions)
-                        if (starts_with(f, cls + ".")) have += (have.empty() ? "" : ", ") + f.substr(cls.size() + 1);
-                    return fn + " not found; " + cls + " has " + (have.empty() ? "no public static functions" : have);
+                        if (starts_with(f, cls + ".")) have.push_back(f.substr(cls.size() + 1));
+                    return fn + " not found. " + cls + " has " + (have.empty() ? "no public static functions" : join(have));
                 }
             return fn + " not found: no class " + cls + " in the $code of this document";
         };
@@ -440,14 +424,12 @@ ModSet load_mods(const std::string& mods_dir, const ModSettings& ms, const std::
                     if (mem.second.is_list()) for (auto& x : mem.second.list) ops.push_back(&x);
                     else ops.push_back(&mem.second);
                     for (const Value* op : ops) {
-                        if (op->type != Value::Op || std::find(std::begin(KINDS), std::end(KINDS), op->s) == std::end(KINDS)) {
+                        if (op->type != Value::Op) {
                             set.errors.push_back(at + ": expected !before, !after, !wrap, !replace, !add, !set or !filter");
                             continue;
                         }
                         if (std::find(allowed.begin(), allowed.end(), op->s) == allowed.end()) {
-                            std::string l;
-                            for (auto& x : allowed) l += (l.empty() ? "!" : ", !") + x;
-                            set.errors.push_back(at + ": takes " + l + ", not !" + op->s);
+                            set.errors.push_back(at + ": takes !" + join(allowed, ", !") + ", not !" + op->s);
                             continue;
                         }
                         if (op->s == "set") {   // a new constant of the same type as the old one

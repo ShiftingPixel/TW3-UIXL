@@ -379,7 +379,7 @@ bool Abc::check(std::string& error) const {
         if (m.ns_set >= ns_sets.size()) return bad("multiname ns_set", m.ns_set);
         if (m.kind == ABC_TYPENAME) {
             if (!mn(m.base) || m.base >= k) return bad("type name base", m.base);
-            for (uint32_t x : m.params) if (!mn(x)) return bad("type parameter", x);
+            for (uint32_t x : m.params) if (x >= k) return bad("type parameter", x);   // or a name would hold itself
         }
     }
     auto traits = [&](const std::vector<AbcTrait>& ts) {
@@ -509,6 +509,30 @@ int Abc::find_class(const std::string& full_name) const {
     for (size_t k = 0; k < instances.size(); k++)
         if (full_name_of(instances[k].name) == full_name) return (int)k;
     return -1;
+}
+
+std::string Abc::super_of(int cls) const {
+    uint32_t super = instances[cls].super_name;
+    return super ? full_name_of(super) : "";
+}
+
+uint32_t Abc::method_scope(int cls) {
+    uint32_t scope = 0;
+    auto look = [&](uint32_t method) {
+        if (AbcBody* b = body_of(method)) scope = std::max(scope, b->init_scope);
+    };
+    for (auto& t : instances[cls].traits)
+        if (t.kind == ABC_METHOD || t.kind == ABC_GETTER || t.kind == ABC_SETTER) look(t.index);
+    look(instances[cls].iinit);
+    return scope;
+}
+
+ClassAt class_in(std::vector<Abc>& abcs, const std::string& full_name) {
+    for (auto& a : abcs) {
+        int k = a.find_class(full_name);
+        if (k >= 0) return {&a, k};
+    }
+    return {};
 }
 
 AbcTrait* Abc::find_trait(std::vector<AbcTrait>& traits, const std::string& name, int kind) {

@@ -3,9 +3,8 @@
 //
 // CSwfTexture, as the game's files have it: properties width, height (Uint32), compression
 // (ETextureCompression: TCM_DXTAlpha, TCM_DXTNoAlpha), textureGroup (CName), linkageName (String: the .dds name the
-// SWF refers to), then the body: u32 0, u32 1, u32 width, u32 height, u32 pitch, u32 data size, the DXT data, and
-// a 4-byte tail. The DXT data is not in DDS order: in each 8-byte half of a block (the alpha half of DXT5, the
-// color half) the two 32-bit words are swapped (indices first, then the end points).
+// SWF refers to), then the body: u32 0, u32 1, u32 width, u32 height, u32 pitch, u32 data size, u32 16 (the same in
+// every texture of the game), and the DXT data as in a DDS file, up to the end of the chunk.
 // The SWF refers to it with DefineExternalImage2 (1009): u16 image id, u16 character id, u16 format (14),
 // u16 width, u16 height, u8-length export name, u8-length file name (= the chunk's linkageName). An atlas has
 // DefineSubImage tags (1008: u16 character, u16 image id, u16 x1, y1, x2, y2) that cut pieces out of it.
@@ -13,6 +12,7 @@
 // PNG reading and DXT encoding are written here (no outside code): PNG 8-bit gray, gray+alpha, RGB, RGBA and
 // palette, not interlaced; DXT by the bounding box of each 4x4 block's colors.
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 
 #include "uixl.hpp"
@@ -20,6 +20,8 @@
 namespace uixl {
 
 namespace {
+
+const uint32_t MAX_IMAGE_SIDE = 8192;   // of an image a mod brings
 
 uint32_t be32(const uint8_t* p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
 uint32_t le32(const uint8_t* p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
@@ -36,7 +38,7 @@ void unpack565(uint16_t c, int out[3]) {
     out[2] = (c & 31) * 255 / 31;
 }
 
-// the color part of a block (8 bytes); four_colors: no 1-bit alpha mode (DXT5, or DXT1 without transparency)
+// the color part of a block (8 bytes); dxt1: with DXT1's 1-bit alpha mode when a pixel is transparent
 void color_block(const uint8_t px[16][4], Bytes& out, bool dxt1) {
     int lo[3] = {255, 255, 255}, hi[3] = {0, 0, 0};
     bool transparent = false;
@@ -145,7 +147,7 @@ bool read_png(const Bytes& d, uint32_t& w, uint32_t& h, Bytes& rgba, std::string
     int channels = type == 0 ? 1 : type == 2 ? 3 : type == 3 ? 1 : type == 4 ? 2 : type == 6 ? 4 : 0;
     if (!channels || depth != 8) { error = "PNG: only 8-bit gray, RGB, palette, gray+alpha or RGBA images"; return false; }
     if (interlace) { error = "PNG: interlaced images are not read; save it without interlacing"; return false; }
-    if (!w || !h || w > 8192 || h > 8192) { error = "PNG: size " + std::to_string(w) + " x " + std::to_string(h); return false; }
+    if (!w || !h || w > MAX_IMAGE_SIDE || h > MAX_IMAGE_SIDE) { error = "PNG: size " + std::to_string(w) + " x " + std::to_string(h); return false; }
     size_t stride = (size_t)w * channels;
     Bytes raw;
     if (!zlib_inflate(idat.data(), idat.size(), raw, (stride + 1) * h) || raw.size() < (stride + 1) * h) {
@@ -223,9 +225,10 @@ bool read_dds_mip0(const Bytes& d, uint32_t& w, uint32_t& h, bool& dxt5, Bytes& 
         fourcc = dxgi == 71 || dxgi == 72 ? "DXT1" : dxgi == 77 || dxgi == 78 ? "DXT5" : "DXGI " + std::to_string(dxgi);
     }
     if (fourcc != "DXT1" && fourcc != "DXT5") { error = "DDS format " + fourcc + ": UI textures are DXT1 or DXT5"; return false; }
+    if (!w || !h || w > MAX_IMAGE_SIDE || h > MAX_IMAGE_SIDE) { error = "DDS: size " + std::to_string(w) + " x " + std::to_string(h); return false; }
     dxt5 = fourcc == "DXT5";
     size_t size = (size_t)std::max(1u, (w + 3) / 4) * std::max(1u, (h + 3) / 4) * (dxt5 ? 16 : 8);
-    if (!w || !h || d.size() < start + size) { error = "the DDS is shorter than its first mip"; return false; }
+    if (d.size() < start + size) { error = "the DDS is shorter than its first mip"; return false; }
     data.assign(d.begin() + start, d.begin() + start + size);
     return true;
 }
@@ -253,12 +256,9 @@ bool image_as_dxt(const Bytes& file, bool want_dxt5, uint32_t& w, uint32_t& h, B
 
 // ----- in a .redswf -----
 
-// DDS order <-> the game's order (the same swap both ways)
-void dxt_swap_order(Bytes& data) {
-    for (size_t i = 0; i + 8 <= data.size(); i += 8) std::swap_ranges(data.begin() + i, data.begin() + i + 4, data.begin() + i + 4);
-}
-
 namespace {
+
+const size_t BODY_HEADER = 28;   // of a CSwfTexture body, in front of the DXT data
 
 uint16_t rd16(const Bytes& b, size_t at) { return (uint16_t)(b[at] | b[at + 1] << 8); }
 void wr32(Bytes& b, size_t at, uint32_t v) { for (int k = 0; k < 4; k++) b[at + k] = (uint8_t)(v >> (8 * k)); }
@@ -280,7 +280,6 @@ std::vector<SwfTexture> swf_textures(const RedSwf& r) {
             uint16_t name = rd16(d, p);
             if (name == 0) { p += 2; break; }
             if (p + 8 > end || name >= r.names.size()) { ok = false; break; }
-            uint16_t type = rd16(d, p + 2);
             uint32_t size = le32(&d[p + 4]);
             if (size < 4 || p + 4 + size > end) { ok = false; break; }
             const std::string& pn = r.names[name];
@@ -292,26 +291,26 @@ std::vector<SwfTexture> swf_textures(const RedSwf& r) {
                 size_t len = n & 0x3F;
                 if (v + 1 + len <= end) t.linkage.assign((const char*)&d[v + 1], len);
             }
-            (void)type;
             p += 4 + size;
         }
-        if (!ok || p + 24 > end) continue;
+        if (!ok || p + BODY_HEADER > end) continue;
         t.body = p;
+        t.data = p + BODY_HEADER;
         t.width = le32(&d[p + 8]);
         t.height = le32(&d[p + 12]);
         t.pitch = le32(&d[p + 16]);
         t.data_size = le32(&d[p + 20]);
-        if (p + 24 + (size_t)t.data_size > end) continue;
+        if (t.data + (size_t)t.data_size > end) continue;
         t.dxt5 = t.pitch == std::max(1u, (t.width + 3) / 4) * 16;
         out.push_back(t);
     }
     return out;
 }
 
-// the texture chunk with new DXT data (DDS order) and size (properties width and height, body header, data; the tail kept)
+// the texture chunk with new DXT data and size (properties width and height, body header, data)
 Bytes texture_chunk(const RedSwf& r, const SwfTexture& t, uint32_t w, uint32_t h, const Bytes& data) {
     const RedSwf::Chunk& c = r.chunks[t.chunk];
-    Bytes out(r.data.begin() + c.offset, r.data.begin() + t.body + 24);
+    Bytes out(r.data.begin() + c.offset, r.data.begin() + t.data);
     if (t.width_prop) wr32(out, t.width_prop - c.offset, w);
     if (t.height_prop) wr32(out, t.height_prop - c.offset, h);
     size_t b = t.body - c.offset;
@@ -319,10 +318,8 @@ Bytes texture_chunk(const RedSwf& r, const SwfTexture& t, uint32_t w, uint32_t h
     wr32(out, b + 12, h);
     wr32(out, b + 16, std::max(1u, (w + 3) / 4) * (t.dxt5 ? 16 : 8));
     wr32(out, b + 20, (uint32_t)data.size());
-    Bytes game = data;
-    dxt_swap_order(game);
-    out.insert(out.end(), game.begin(), game.end());
-    out.insert(out.end(), r.data.begin() + t.body + 24 + t.data_size, r.data.begin() + c.offset + c.size);
+    out.insert(out.end(), data.begin(), data.end());
+    out.insert(out.end(), r.data.begin() + t.data + t.data_size, r.data.begin() + c.offset + c.size);
     return out;
 }
 

@@ -1,15 +1,15 @@
 # Writing mods with AI tools
 
 AI assistants and coding agents can write UIXL hooks and their ActionScript. They know YAML and AS3 well, but they do
-not know the game's UI code: its file names, class names, members and how a menu builds itself. Most mistakes come
-from there: a method that sounds right but does not exist, or a member the tool assumes because a similar Flash
-project had it. Give the tool the facts, and check its result with UIXL.
+not know the game's UI code: its file names, class names, members and how a menu builds itself. That causes most
+mistakes, for example a method that sounds right but does not exist or a member the tool assumes because a similar Flash
+project had it. Give the tool the facts and check its result with UIXL.
 
 ## What to give the tool
 
-1. **This documentation.** Especially [YAML format](03-yaml-format.md), [Hooks](04-hooks.md),
-   [Writing AS3](05-writing-as3.md), and for WitcherScript [WitcherScript](06-witcherscript.md); for elements of its
-   own [Your own elements](08-own-elements.md).
+1. **This documentation**, especially [YAML format](03-yaml-format.md), [Hooks](04-hooks.md),
+   [Writing AS3](05-writing-as3.md), for WitcherScript [WitcherScript](06-witcherscript.md) and
+   [The runtime](08-runtime.md).
 2. **The classes you work with**, as the game has them:
 
    ```powershell
@@ -23,7 +23,22 @@ project had it. Give the tool the facts, and check its result with UIXL.
    that fits it. Do not publish the game's code with your mod.
 4. **An example mod** close to what you want ([Examples](14-examples.md)): the tool copies its habits.
 
-Tell the tool to use only names it found in what you gave it, and to ask instead of guessing.
+Tell the tool to use only names it found in what you gave it and to ask instead of guessing.
+
+## Let it use the runtime
+
+AI tools like to write their own helpers, even for things that UIXL already has. Tell the tool to use the runtime wherever
+it fits and to write its own code only for the rest.
+[Which runtime class to use](05-writing-as3.md#which-runtime-class-to-use) lists the classes by task. The runtime has
+several advantages:
+
+- **Performance:** All mods that hook the same UI file share one runtime in it. `Ticker`, for example, needs only one
+  listener there, no matter how many mods use it.
+- **Improvements without extra work:** Fixes and improvements in a new UIXL version reach your mod without compiling it
+  again.
+- **Well tested:** The runtime has its own tests and is used by several mods. It already handles many special cases of
+  the game and of Scaleform.
+- **Less code:** Your mod stays smaller and is easier to check, which matters most for generated code.
 
 ## Checking the result
 
@@ -40,16 +55,20 @@ with the schema underlines wrong names in the YAML while you look at it.
 
 ## Things AI tools often get wrong
 
-- **Importing the game's classes.** `import red.game.witcher3...` does not compile; game objects are used untyped
+- **Importing the game's classes:** `import red.game.witcher3...` does not compile. Game objects are used untyped
   ([Game objects](05-writing-as3.md#game-objects)).
-- **Instance methods as hook functions.** Hook functions are `public static` and get `self` first.
-- **Ignoring the arguments.** A function must take the method's arguments after `self` (and `original` for a wrap).
-- **Expecting errors for missing members.** Scaleform reads a missing member as `undefined`; code that waits for an
+- **Instance methods as hook functions:** Hook functions are `public static` and get `self` first.
+- **Ignoring the arguments:** A function must take the method's arguments after `self` (and `original` for a wrap).
+- **Expecting errors for missing members:** Scaleform reads a missing member as `undefined`. Code that waits for an
   exception never sees one.
-- **`hasOwnProperty` checks** on the game's declared fields, which can be `false` in the game; read the field.
-- **A new `TextField` without a font,** which show blocks in the game ([Text](05-writing-as3.md#text)).
+- **`hasOwnProperty` checks** on the game's declared fields, which can be `false` in the game. Read the field.
+- **A new `TextField` without a font,** which shows blocks in the game ([Text](05-writing-as3.md#text)).
+- **Helpers of their own** for buttons, text input or delays that the runtime already has
+  ([Let it use the runtime](#let-it-use-the-runtime)).
+- **Frames as a measure of time:** Delays and animations use time
+  ([Time instead of frames](05-writing-as3.md#time-instead-of-frames)).
 - **Fixed positions** taken from a screenshot instead of `uixl.Place` and `uixl.Pixel`.
-- **WitcherScript events** with an empty `return;`, or without a return on every path.
+- **WitcherScript events** with an empty `return;` or without a return on every path.
 - **Replacing whole UI files** or game scripts, the habit of classic UI mods: a UIXL mod names methods, and its script
   side uses annotations.
 

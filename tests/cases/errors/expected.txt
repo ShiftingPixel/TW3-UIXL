@@ -6,7 +6,7 @@ report [code] modAlpha: uixl\alpha.swf has no hooks and is not added anywhere
 error modAlpha: uixl\bad.yaml (document 1): unknown key '$what'
 error modAlpha: uixl\syntax.yaml: line 1: ',' or ']' expected in [...]
 error modAlpha: uixl\bad.yaml (document 2): hooks without $code (the mod's compiled .swf)
-error modAlpha: uixl\bad.yaml (document 3): hud red.game.witcher3.hud.Hud.configUI: mods.hooka.HookA.nope not found; mods.hooka.HookA has afterHudConfig, wrapFind, afterModuleConfig, afterFind, ping
+error modAlpha: uixl\bad.yaml (document 3): hud red.game.witcher3.hud.Hud.configUI: mods.hooka.HookA.nope not found. mods.hooka.HookA has afterHudConfig, wrapFind, afterModuleConfig, afterFind, ping
 error modAlpha: uixl\bad.yaml (document 3): hud red.game.witcher3.hud.Hud.handleInput: expected !before, !after, !wrap, !replace, !add, !set or !filter
 error modAlpha: uixl\bad.yaml (document 3): hud red.game.witcher3.hud.Hud.get hud name: a key is a method name, 'get name', 'set name', 'static name', 'override name', 'constructor', or one of these with 'call <name>', 'const <value>', 'read <name>' or 'write <name>' after it
 error modAlpha: uixl\bad.yaml (document 3): hud red.game.witcher3.hud.Hud.constructor: takes !after, not !wrap

@@ -1,7 +1,9 @@
 package rtest
 {
 	import flash.display.Sprite;
+	import flash.events.Event;
 	import flash.system.fscommand;
+	import scaleform.clik.managers.InputDelegate;
 	import uixl.Control;
 	import uixl.Data;
 	import uixl.Hooks;
@@ -9,8 +11,8 @@ package rtest
 	import uixl.State;
 
 	/**
-	 * Plays every case of uixl.Hooks, uixl.State, uixl.Data and uixl.Log outside the game. Each case traces one line
-	 * "UIXLTEST ok|FAIL <name> <details>", then "UIXLTEST END", then the movie quits.
+	 * The runtime's logic outside the game: uixl.Hooks, State, Data and Log here, the rest in the classes beside. Each case
+	 * traces one line "UIXLTEST ok|FAIL <name> | <details>", then "UIXLTEST END", then the movie quits.
 	 */
 	public class Main extends Sprite
 	{
@@ -34,13 +36,25 @@ package rtest
 			run("not found reported once", ";a|A|" + M + "nope;a|B|" + M + "afterB", 3, "O3,aB3", 3, 0);   // same chain again
 			run("no hooks", "", 3, "O3", 3, 0);
 			run("debug: one message per call", ";d;a|A|" + M + "afterA", 3, "O3,aA3", 3, 1);   // UIXL.ini debug=1
-			check("debug message text", Log.lines[Log.lines.length - 1] == "debug: c.Target.m (0 before, 0 wrap, 0 replace, 1 after)",
+			Fixture.check("debug message text", Log.lines[Log.lines.length - 1] == "debug: c.Target.m (0 before, 0 wrap, 0 replace, 1 after)",
 				Log.lines[Log.lines.length - 1]);
 			originalThrows();
 			state();
 			data();
 			logLimit();
-			Ui.run(this, check);
+			stage.scaleMode = "noScale";                  // the file has no size of its own: the window's
+			addEventListener(Event.ENTER_FRAME, ui);
+		}
+
+		private function ui(e:Event):void
+		{
+			if (stage.stageWidth == 0) return;
+			removeEventListener(Event.ENTER_FRAME, ui);
+			InputDelegate.getInstance().stage = stage;
+			for each (var part:Class in [Layout, Keys, Groups, Timing, Entry])
+			{
+				try { part["run"](this); } catch (err:*) { Fixture.check(part + " ran to its end", false, String(err)); }
+			}
 			trace("UIXLTEST END");
 			fscommand("quit");
 		}
@@ -66,7 +80,7 @@ package rtest
 			}
 			var got:String = Mods.seq.join(",");
 			var messages:int = Log.lines.length - before;
-			check(name, got == wantSeq && result === wantResult && messages == wantMessages,
+			Fixture.check(name, got == wantSeq && result === wantResult && messages == wantMessages,
 				"seq " + got + " result " + result + " messages " + messages + " (want " + wantSeq + " " + wantResult + " " + wantMessages + ")"
 				+ (messages ? ": " + Log.lines[Log.lines.length - 1] : ""));
 		}
@@ -82,7 +96,7 @@ package rtest
 			{
 				thrown = e.message;
 			}
-			check("original's error passes through", thrown == "orig boom", thrown);
+			Fixture.check("original's error passes through", thrown == "orig boom", thrown);
 		}
 
 		private function state():void
@@ -91,7 +105,7 @@ package rtest
 			var b:Object = {};
 			State.of(a).x = 1;
 			State.of(b).x = 2;
-			check("State.of", State.of(a).x == 1 && State.of(b).x == 2 && State.of(a) === State.of(a),
+			Fixture.check("State.of", State.of(a).x == 1 && State.of(b).x == 2 && State.of(a) === State.of(a),
 				State.of(a).x + " " + State.of(b).x);
 		}
 
@@ -110,7 +124,7 @@ package rtest
 				bound[1](["a", "b"]);
 				bound[3]({});
 			}
-			check("Data.bind", ok && got.join() == "a+b" && Log.lines.length == before + 1
+			Fixture.check("Data.bind", ok && got.join() == "a+b" && Log.lines.length == before + 1
 				&& String(Log.lines[Log.lines.length - 1]).indexOf("data m.fail") == 0,
 				bound.length + " " + got.join() + " " + Log.lines[Log.lines.length - 1]);
 		}
@@ -120,16 +134,11 @@ package rtest
 			var from:int = Log.lines.length;
 			var c:Control = new Control(new Sprite(), function(c:Control):void { throw new Error("again"); });
 			for (var k:int = 1; k < 150; k++) c.redraw();
-			check("an error that repeats", Log.lines.length == from + 5 && String(Log.lines[from + 4]).indexOf("(100 times now)") > 0,
+			Fixture.check("an error that repeats", Log.lines.length == from + 5 && String(Log.lines[from + 4]).indexOf("(100 times now)") > 0,
 				(Log.lines.length - from) + " lines, the last " + Log.lines[Log.lines.length - 1]);
 			for (var i:int = 0; i < Log.LIMIT + 50; i++) Log.report("fill " + i);
-			check("Log.lines limit", Log.lines.length == Log.LIMIT && Log.lines[Log.LIMIT - 1] == "fill " + (Log.LIMIT + 49),
+			Fixture.check("Log.lines limit", Log.lines.length == Log.LIMIT && Log.lines[Log.LIMIT - 1] == "fill " + (Log.LIMIT + 49),
 				String(Log.lines.length));
-		}
-
-		private function check(name:String, ok:Boolean, details:String):void
-		{
-			trace("UIXLTEST " + (ok ? "ok " : "FAIL ") + name + " | " + details);
 		}
 	}
 }

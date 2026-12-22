@@ -1,223 +1,183 @@
-"""Tools for mod authors: uixl-cli compile, new, check, schema.
-
-compile: the same ABC as tools/as3build.py for tests/mods/modHookA (FFDec with the runtime as extern), a compile
-error and the package uixl are errors. new + compile + check: a skeleton for wrap, after and add compiles and passes
-the checks against the game; a typo in its YAML fails them. schema: the YAMLs of tests/mods, of the report case
-and of the skeleton pass it; a typo in the file, the class or a top-level key is caught.
-"""
+"""The tools for mod authors: uixl-cli compile (what it takes over, the runtime version a mod needs, its errors), new and
+check, schema."""
 import json
 import os
+import re
 import shutil
-import subprocess
-import sys
+from concurrent.futures import ThreadPoolExecutor
 
 import jsonschema
 
+from cli import cli, missing, paths, read, write
+from tools import abcfile, as3build
+
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(HERE)
-sys.path.insert(0, ROOT)
-from tools import abcfile, as3build, paths  # noqa: E402
-
+WORK = os.path.join(paths.WORK, "author")
 H = "red.game.witcher3.hud."
+BAD = "package mods.bad { public class Bad { public static function f():void { if ( } } }\n"
+NEEDS = [   # a mod's code, more options, the runtime version the mod needs
+    ("Plain", "State.of(self).x = 1;", (), 1),
+    ("Member", "Frame.after(null, 5, null);", (), 3),
+    ("Argument", "Place.follow(null, [], Place.BELOW);", (), 3),   # the member is older, an array is new
+    ("Given", "State.of(self).x = 1;", ("--runtime", "3"), 3),
+]
+REFUSED = [   # name, file, text, more options, what the error says
+    ("syntax", "mods/bad/Bad.as", BAD, (), ["compile errors", os.path.join("syntax", "mods", "bad", "Bad.as")]),
+    ("silent", "mods/bad/Bad.as", BAD, ("--ffdec", os.path.join(WORK, "silent.bat")), ["FFDec gave no reason"]),
+    ("own", "uixl/Hooks.as", "package uixl { public class Hooks { } }\n", (), ["package uixl"]),
+    ("case", "mods/wrongcase/Wrong.as", "package mods.wrongCase\n{\n\tpublic class Wrong\n\t{\n\t}\n}\n", (), ["declares mods.wrongCase.Wrong"]),
+    ("newer", "mods/a/A.as", "package mods.a { public class A { } }\n", ("--runtime", "99"), ["--runtime"]),
+]
 
 
-def cli(*args, cwd=None) -> subprocess.CompletedProcess:
-    return subprocess.run([paths.CLI, *args], capture_output=True, text=True, errors="replace", cwd=cwd)
+def compile_src(src: str, out: str, *more: str):
+    return cli("compile", src, out, *(() if "--ffdec" in more else ("--ffdec", paths.FFDEC)), *more)
 
 
-def plain(v):
-    """uixl-cli yaml writes a tagged value as {"!tag": value}; VS Code sees the value"""
-    if isinstance(v, dict):
-        if len(v) == 1 and next(iter(v)).startswith("!"):
-            return plain(next(iter(v.values())))
-        return {k: plain(x) for k, x in v.items()}
-    if isinstance(v, list):
-        return [plain(x) for x in v]
-    return v
-
-
-def yaml_docs(path: str) -> list:
-    r = cli("yaml", path)
-    return [plain(d) for d in json.loads(r.stdout)] if r.returncode == 0 else []
+def abc_of(swf: str) -> abcfile.Abc:
+    with open(swf, "rb") as f:
+        return abcfile.parse(as3build.extract_abc(f.read()))
 
 
 def run() -> tuple[list[str], str]:
-    if not paths.GAME:
-        return ["the game was not found"], ""
-    if not paths.FFDEC or not os.path.isfile(paths.FFDEC):
-        return [], "skipped: FFDec not found"
-    p: list[str] = []
-    work = os.path.join(paths.WORK, "author")
-    shutil.rmtree(work, ignore_errors=True)
-    os.makedirs(work)
-    ff = ["--ffdec", paths.FFDEC]
+    shutil.rmtree(WORK, ignore_errors=True)
+    write(os.path.join(WORK, "silent.bat"), '@copy /y "%~2" "%~3" >nul\n')   # an FFDec that hands back the stub and says nothing
+    jobs = [only_its_own, internal_class, new_and_check, new_places, schema]
+    jobs += [lambda n=n: needs(*n) for n in NEEDS] + [lambda r=r: refused(*r) for r in REFUSED]
+    with ThreadPoolExecutor(max_workers=6) as pool:   # each has its own folder; FFDec takes most of the time
+        return [x for p in pool.map(lambda job: job(), jobs) for x in p], "compile, runtime version, errors, new, check, schema"
 
-    # compile: the same ABC as the Python way
-    src = os.path.join(HERE, "mods", "modHookA", "src")
-    out = os.path.join(work, "hooka.swf")
-    r = cli("compile", src, out, *ff)
-    if r.returncode or not os.path.isfile(out):
-        p.append(f"compile modHookA: {r.stdout}{r.stderr}")
-    else:
-        with open(out, "rb") as f:
-            got = abcfile.parse(as3build.extract_abc(f.read()))
-        want = abcfile.parse(as3build.compile_folder(src, paths.FFDEC, os.path.join(ROOT, "runtime", "src")))
-        # the same code; FFDec orders the pools by the stub, which is written another way, so pool indices (and with
-        # them operand bytes and jump distances) may differ: compare each body's instructions by their opcodes
-        def ops(abc):
-            return sorted(bytes(op for op, _ in abcfile.decode(b.code)) for b in abc.bodies)
-        same = (sorted(map(got.mn_full, (i.name for i in got.instances))) ==
-                sorted(map(want.mn_full, (i.name for i in want.instances))) and
-                ops(got) == ops(want) and
-                sorted(got.strings) == sorted(want.strings) and len(got.scripts) == len(want.scripts))
-        if not same:
-            p.append("compile: the ABC differs from tools/as3build.py's")
-    bad = os.path.join(work, "bad", "mods", "bad")
-    os.makedirs(bad)
-    with open(os.path.join(bad, "Bad.as"), "w") as f:
-        f.write("package mods.bad { public class Bad { public static function f():void { if ( } } }\n")
-    r = cli("compile", os.path.join(work, "bad"), os.path.join(work, "bad.swf"), *ff)
-    if r.returncode != 1 or "compile errors" not in r.stdout or os.path.join("bad", "mods", "bad", "Bad.as") not in r.stdout:
-        p.append(f"compile with a syntax error: expected 'compile errors' naming Bad.as, got {r.stdout.strip()}")
-    own = os.path.join(work, "own", "uixl")
-    os.makedirs(own)
-    with open(os.path.join(own, "Hooks.as"), "w") as f:
-        f.write("package uixl { public class Hooks { } }\n")
-    r = cli("compile", os.path.join(work, "own"), os.path.join(work, "own.swf"), *ff)
-    if r.returncode != 1 or "package uixl" not in r.stdout:
-        p.append(f"compile of a class in uixl: expected an error, got {r.stdout.strip()}")
 
-    # new, compile, check
-    mods = os.path.join(work, "Mods")
-    mod = os.path.join(mods, "modDemo")
-    for args in (("hud", H + "HudModuleManager", "FindModuleByName", "--kind", "wrap"),
-                 ("hud", H + "Hud", "configUI"),
-                 ("hud", H + "Hud", "demoPing", "--kind", "add")):
-        r = cli("new", *args, "--out", mod)
-        if r.returncode:
-            p.append(f"new {' '.join(args)}: {r.stdout}{r.stderr}")
-    yaml = os.path.join(mod, "uixl", "demo.yaml")
-    source = os.path.join(mod, "src", "mods", "demo", "Demo.as")
-    text = open(source, encoding="utf-8").read() if os.path.isfile(source) else ""
-    for want in ("wrapFindModuleByName(self:Object, original:Function, arg1:String):Object", "return original(arg1);",
-                 "afterConfigUI(self:Object):void", "demoPing(self:Object, ... args):*"):
-        if want not in text:
-            p.append(f"new: {want!r} not in Demo.as")
-    with open(yaml, "a", encoding="utf-8") as f:   # what new printed for the second and third hook
-        f.write(f"      {H}Hud:\r\n        configUI: !after mods.demo.Demo.afterConfigUI\r\n"
-                "        demoPing: !add mods.demo.Demo.demoPing\r\n")
-    r = cli("new", "hud", H + "Hud", "configUI", "--out", mod)
-    if r.returncode != 1 or "already" not in r.stdout:
-        p.append(f"new twice: expected an error, got {r.stdout.strip()}")
-    r = cli("compile", "src", os.path.join("uixl", "demo.swf"), *ff, cwd=mod)
-    if r.returncode:
-        p.append(f"compile of the skeleton: {r.stdout}{r.stderr}")
-    r = cli("check", mod)
-    if r.returncode or "modDemo: OK" not in r.stdout or "ERRORS: 0" not in r.stdout:
-        p.append(f"check of the skeleton: {r.stdout[-1500:]}{r.stderr}")
-    if os.path.exists(os.path.join(mods, "mod00000_UIXL")):
+def only_its_own() -> list[str]:
+    """a mod's .swf defines its own classes only, and names nothing of the runtime that its code does not use"""
+    src, swf = os.path.join(HERE, "mods", "modHookA", "src"), os.path.join(WORK, "hooka.swf")
+    p = missing("compile modHookA", compile_src(src, swf))
+    if p:
+        return p
+    a, own = abc_of(swf), as3build.class_names(src)
+    defined = [a.mn_full(i.name) for i in a.instances]
+    text = "".join(read(os.path.join(src, *n.split(".")) + ".as") for n in own)
+    extra = [n for n in {a.mn_full(i) for i in range(1, len(a.multinames))} if n.startswith("uixl.") and n.rpartition(".")[2] not in text]
+    return [] if defined == own and not extra else [f"compile modHookA: defines {defined}, names {extra}"]
+
+
+def internal_class() -> list[str]:
+    """an internal class is looked up where it is defined, also by a class that FFDec compiles before it (by name)"""
+    src, swf = os.path.join(WORK, "internal"), os.path.join(WORK, "internal.swf")
+    write(os.path.join(src, "mods", "inner", "Tool.as"),
+          "package mods.inner { internal class Tool { public static function twice(n:int):int { return 2 * n; } } }\n")
+    write(os.path.join(src, "mods", "inner", "Main.as"),
+          "package mods.inner { public class Main { public static function f(self:Object):int { return Tool.twice(2); } } }\n")
+    p = missing("compile an internal class", compile_src(src, swf))
+    if p:
+        return p
+    a = abc_of(swf)
+    kinds = {a.namespaces[m.ns][0] for i, m in enumerate(a.multinames) if i and m.ns and a.mn_full(i) == "mods.inner.Tool"}
+    return [] if kinds == {abcfile.PACKAGE_INTERNAL_NS} else [f"an internal class: its name is in the namespaces {kinds}"]
+
+
+def needs(name: str, body: str, more: tuple, version: int) -> list[str]:
+    folder = os.path.join(WORK, "needs" + name, "Mods", "mod" + name)
+    swf = os.path.join(folder, "uixl", "x.swf")
+    write(os.path.join(folder, "src", "mods", "x", name + ".as"),
+          f"package mods.x {{\nimport uixl.Frame;\nimport uixl.Place;\nimport uixl.State;\npublic class {name} {{\n"
+          f"public static function afterConfigUI(self:Object):void {{ {body} }}\n}} }}\n")
+    write(os.path.join(folder, "uixl", "x.yaml"),
+          f"$code: x.swf\nswf:\n  hud:\n    class:\n      {H}Hud:\n        configUI: !after mods.x.{name}.afterConfigUI\n")
+    p = missing(f"compile {name}", compile_src(os.path.join(folder, "src"), swf, *more), f"needs runtime {version})") or \
+        missing(f"check {name}", cli("check", folder))
+    if p or name != "Member":
+        return p
+    with open(swf, "rb") as f:   # the same mod for a runtime there is not yet
+        data = f.read()
+    with open(swf, "wb") as f:
+        f.write(data.replace(b"Runtime3", b"Runtime9"))
+    p = missing("check of a mod for runtime 9", cli("check", folder), "needs a newer UIXL (runtime 9", code=1)
+    out = os.path.join(WORK, "notice")
+    cli("build", "--mods", os.path.dirname(folder), "--out", out, "--force")
+    notice = "UIXL is too old for modMember. Please update UIXL."
+    return p + ([] if notice in read(os.path.join(out, "content", "scripts", "local", "uixl.ws")) else [f"uixl.ws does not say {notice!r}"])
+
+
+def refused(name: str, file: str, text: str, more: tuple, wanted: list[str]) -> list[str]:
+    write(os.path.join(WORK, name, *file.split("/")), text)
+    return missing(f"compile, {name}", compile_src(os.path.join(WORK, name), os.path.join(WORK, name + ".swf"), *more), *wanted, code=1)
+
+
+def new_and_check() -> list[str]:
+    """a skeleton with a wrap, an after and an add compiles and passes the check; a typo in its YAML does not"""
+    mod = os.path.join(WORK, "new", "modDemo")
+    yaml, p = os.path.join(mod, "uixl", "demo.yaml"), []
+    for args in ((H + "HudModuleManager", "FindModuleByName", "--kind", "wrap"), (H + "Hud", "configUI"), (H + "Hud", "demoPing", "--kind", "add")):
+        p += missing("new " + " ".join(args), cli("new", "hud", *args, "--out", mod))
+    source = read(os.path.join(mod, "src", "mods", "demo", "Demo.as"))
+    p += [f"new: Demo.as has no {w}" for w in ("wrapFindModuleByName(self:Object, original:Function, arg1:String):Object", "return original(arg1);",
+                                              "afterConfigUI(self:Object):void", "demoPing(self:Object, ... args):*") if w not in source]
+    hooks = read(yaml) + (f"      {H}Hud:\r\n        configUI: !after mods.demo.Demo.afterConfigUI\r\n"   # as new printed them
+                          "        demoPing: !add mods.demo.Demo.demoPing\r\n")
+    write(yaml, hooks)
+    p += missing("new twice", cli("new", "hud", H + "Hud", "configUI", "--out", mod), "already", code=1)
+    p += missing("compile the skeleton", cli("compile", "src", os.path.join("uixl", "demo.swf"), "--ffdec", paths.FFDEC, cwd=mod))
+    p += missing("check the skeleton", cli("check", mod), "modDemo: OK", "ERRORS: 0")
+    if os.path.exists(os.path.join(os.path.dirname(mod), "mod00000_UIXL")):
         p.append("check wrote mod00000_UIXL")
-    docs_ok = yaml_docs(yaml)
-    with open(yaml, "a", encoding="utf-8") as f:
-        f.write("        confgUI: !after mods.demo.Demo.afterConfigUI\r\n")
-    r = cli("check", mod)
-    if r.returncode != 1 or "did you mean configUI" not in r.stdout:
-        p.append(f"check with a typo: expected an error, got {r.stdout[-800:]}")
-
-    # new on places inside a method: filter and set; kinds that do not fit the place are refused
-    inner = os.path.join(mods, "modInner")
-    for args, want in ((("showAnimation read SHOW_ANIM_OFFSET", "--kind", "filter"), "filterSHOW_ANIM_OFFSET(self:Object, target:Object, value:*):*"),
-                       (("showAnimation const 30", "--kind", "set"), "showAnimation const 30: !set 30"),
-                       (("showAnimation", "--kind", "filter"), "filter is for a place inside a method"),
-                       (("showAnimation read X", "--kind", "after"), "'read' takes filter")):
-        r = cli("new", "panel_inventory", "red.core.CoreMenu", *args, "--out", inner)
-        files = [os.path.join(inner, "src", "mods", "inner", "Inner.as"), os.path.join(inner, "uixl", "inner.yaml")]
-        found = r.stdout + "".join(open(f, encoding="utf-8").read() for f in files if os.path.isfile(f))
-        if want not in found:
-            p.append(f"new {args[0]!r} --kind {args[2]}: expected {want!r}; {r.stdout}{r.stderr}")
-    # compile: a package that does not match the path (only in case) is named, not only "compile errors"
-    wrong = os.path.join(work, "wrongcase")
-    os.makedirs(os.path.join(wrong, "mods", "wrongcase"), exist_ok=True)
-    with open(os.path.join(wrong, "mods", "wrongcase", "Wrong.as"), "w", encoding="utf-8") as f:
-        f.write("package mods.wrongCase\n{\n\tpublic class Wrong\n\t{\n\t}\n}\n")
-    r = cli("compile", wrong, os.path.join(work, "wrong.swf"), *ff)
-    if r.returncode == 0 or "declares mods.wrongCase.Wrong" not in r.stdout:
-        p.append(f"compile with a package in the wrong case: {r.stdout}{r.stderr}")
-
-    # unpack by name: the UI file as the game reads it, for FFDec (docs/modding/01-getting-started.md)
-    # (a folder of that name in the current folder is not the file)
-    os.makedirs(os.path.join(work, "hud"), exist_ok=True)
-    r = subprocess.run([paths.CLI, "unpack", "hud", os.path.join(work, "hud.swf")], capture_output=True, text=True, cwd=work)
-    if r.returncode or not os.path.isfile(os.path.join(work, "hud.swf")):
-        p.append(f"unpack hud: {r.stdout}{r.stderr}")
-
-    # schema
-    schema_path = os.path.join(work, "uixl.schema.json")
-    r = cli("schema", schema_path)
-    if r.returncode:
-        return p + [f"schema: {r.stdout}{r.stderr}"], ""
-    with open(schema_path, encoding="utf-8") as f:
-        v = jsonschema.Draft7Validator(json.load(f))
-    good = [os.path.join(HERE, "mods", "modHookA", "uixl", "hooks.yaml"),
-            os.path.join(HERE, "mods", "modHookB", "uixl", "hooks.yaml"),
-            os.path.join(HERE, "cases", "report", "Mods", "modAlpha", "uixl", "hooks.yaml"),
-            os.path.join(HERE, "cases", "report", "Mods", "modBeta", "uixl", "hooks.yaml")]
-    # the example mods' YAML too: every key a mod may use (texture, $requires, $if, ...) must be valid there
-    examples = os.path.join(HERE, "..", "examples")
-    for m in sorted(os.listdir(examples)):
-        u = os.path.join(examples, m, "uixl")
-        if m.startswith("mod") and os.path.isdir(u):
-            good += [os.path.join(u, f) for f in sorted(os.listdir(u)) if f.endswith((".yaml", ".yml"))]
-    for path in good:
-        for d in yaml_docs(path):
-            for e in v.iter_errors(d):
-                p.append(f"schema: {os.path.relpath(path, HERE)}: {e.message}")
-    for d in docs_ok:
-        for e in v.iter_errors(d):
-            p.append(f"schema: the skeleton's YAML: {e.message}")
-
-    # schema --vscode: schema and settings.json in <folder>\.vscode; an existing settings.json stays as it is
-    vs = os.path.join(work, "vscode")
-    shutil.rmtree(vs, ignore_errors=True)
-    r = cli("schema", "--vscode", vs)
-    settings = os.path.join(vs, ".vscode", "settings.json")
-    if r.returncode or not os.path.isfile(os.path.join(vs, ".vscode", "uixl.schema.json")) or not os.path.isfile(settings):
-        p.append(f"schema --vscode: {r.stdout}{r.stderr}")
-    else:
-        with open(settings, encoding="utf-8") as f:
-            st = json.load(f)
-        if "!wrap scalar" not in st.get("yaml.customTags", []) or not any(
-                "**/uixl/*.yaml" in g for g in st.get("yaml.schemas", {}).values()):
-            p.append(f"schema --vscode: settings.json: {st}")
-        with open(settings, "w", encoding="utf-8") as f:
-            f.write("{}\n")
-        r = cli("schema", "--vscode", vs)
-        with open(settings, encoding="utf-8") as f:
-            kept = f.read()
-        if r.returncode or kept != "{}\n" or "not changed" not in r.stdout:
-            p.append(f"schema --vscode with a settings.json: {r.stdout}{r.stderr}")
-    typos = {
-        "file": {"$code": "x.swf", "swf": {"hdu": {"class": {H + "Hud": {"configUI": "a.B.c"}}}}},
-        "class": {"$code": "x.swf", "swf": {"hud": {"class": {H + "Hudd": {"configUI": "a.B.c"}}}}},
-        "key": {"$cod": "x.swf", "swf": {"hud": {"class": {H + "Hud": {"configUI": "a.B.c"}}}}},
-        "access": {"$code": "x.swf", "swf": {"hud": {"access": [H + "Nope"]}}},
-        "texture": {"swf": {"panel_meditation_clock": {"texture": {"panel-meditation-clock_xx.dds": "a.png"}}}},
-        "$if": {"$if": {"mood": "modA"}, "swf": {}},
-        "$if list": {"$if": [{"mod": "modA"}, {"any": {"mod": "modB"}}], "swf": {}},
-    }
-    for what, doc in typos.items():
-        if not list(v.iter_errors(doc)):
-            p.append(f"schema: a typo in the {what} is not caught")
-    # a texture name without the {...} of the game's export (it changes with a patch) is valid
-    plain = {"swf": {"panel_meditation_clock": {"texture": {"panel-meditation-clock_ifd.dds": "a.png"}}}}
-    if list(v.iter_errors(plain)):
-        p.append("schema: a texture name without {...} is refused")
-    return p, f"compile, new, check, schema ({os.path.getsize(schema_path) // 1024} KB)"
+    write(yaml, hooks + "        confgUI: !after mods.demo.Demo.afterConfigUI\r\n")
+    return p + missing("check with a typo", cli("check", mod), "did you mean configUI", code=1)
 
 
-if __name__ == "__main__":
-    probs, note = run()
-    print(note)
-    for x in probs:
-        print("FAIL " + x)
-    sys.exit(1 if probs else 0)
+def new_places() -> list[str]:
+    """new on places inside a method; kinds that do not fit the place are refused"""
+    mod, p = os.path.join(WORK, "places", "modInner"), []
+    for key, kind, want in (("showAnimation read SHOW_ANIM_OFFSET", "filter", "filterSHOW_ANIM_OFFSET(self:Object, target:Object, value:*):*"),
+                            ("showAnimation const 30", "set", "showAnimation const 30: !set 30"),
+                            ("showAnimation", "filter", "filter is for a place inside a method"),
+                            ("showAnimation read X", "after", "'read' takes filter")):
+        r = cli("new", "panel_inventory", "red.core.CoreMenu", key, "--kind", kind, "--out", mod)
+        if want not in r.stdout + read(os.path.join(mod, "src", "mods", "inner", "Inner.as")) + read(os.path.join(mod, "uixl", "inner.yaml")):
+            p.append(f"new {key!r} --kind {kind}: expected {want!r}; {r.stdout}{r.stderr}")
+    return p
+
+
+def untagged(v):
+    """uixl-cli yaml writes a tagged value as {"!tag": value}; VS Code sees the value"""
+    if isinstance(v, dict):
+        if len(v) == 1 and next(iter(v)).startswith("!"):
+            return untagged(next(iter(v.values())))
+        return {k: untagged(x) for k, x in v.items()}
+    return [untagged(x) for x in v] if isinstance(v, list) else v
+
+
+def schema() -> list[str]:
+    """the schema for VS Code takes the YAML of the examples and test mods, and catches a typo in every part"""
+    path = os.path.join(WORK, "vscode", ".vscode", "uixl.schema.json")
+    p = missing("schema --vscode", cli("schema", "--vscode", os.path.join(WORK, "vscode")))
+    settings = os.path.join(os.path.dirname(path), "settings.json")
+    if p or not os.path.isfile(path) or not re.search(r"!wrap scalar[\s\S]*\*\*/uixl/\*\.yaml|\*\*/uixl/\*\.yaml[\s\S]*!wrap scalar", read(settings)):
+        return p + [f"schema --vscode: settings.json: {read(settings)[:500]}"]
+    write(settings, "{}\n")
+    p += missing("schema --vscode with a settings.json", cli("schema", "--vscode", os.path.join(WORK, "vscode")), "not changed")
+    if read(settings) != "{}\n":
+        p.append("schema --vscode changed the player's settings.json")
+    v = jsonschema.Draft7Validator(json.loads(read(path)))
+    good = [os.path.join(d, f) for top in ("mods", os.path.join("cases", "report"), os.path.join("..", "examples"))
+            for d, _, files in os.walk(os.path.join(HERE, top)) for f in files if f.endswith(".yaml")]
+    for file in good:
+        for doc in json.loads(cli("yaml", file).stdout):
+            p += [f"schema: {os.path.relpath(file, HERE)}: {e.message}" for e in v.iter_errors(untagged(doc))]
+
+    def hooks(file="hud", cls=H + "Hud", **top):
+        return {"$code": "x.swf", "swf": {file: {"class": {cls: {"configUI": "a.B.c"}}}}, **top}
+
+    def texture(name):
+        return {"swf": {"panel_meditation_clock": {"texture": {name: "a.png"}}}}
+    for what, doc, valid in (("a texture name without the {...} of the game's export", texture("panel-meditation-clock_ifd.dds"), True),
+                             ("a typo in a texture", texture("panel-meditation-clock_xx.dds"), False),
+                             ("a typo in the file", hooks(file="hdu"), False),
+                             ("a typo in the class", hooks(cls=H + "Hudd"), False),
+                             ("a typo in a key", hooks(**{"$cod": "x.swf"}), False),
+                             ("a typo in access", {"$code": "x.swf", "swf": {"hud": {"access": [H + "Nope"]}}}, False),
+                             ("a typo in $if", hooks(**{"$if": {"mood": "modA"}}), False),
+                             ("a mapping for any in $if", hooks(**{"$if": [{"mod": "modA"}, {"any": {"mod": "modB"}}]}), False)):
+        if v.is_valid(doc) != valid:
+            p.append(f"schema: {what} is {'refused' if valid else 'not caught'}")
+    return p

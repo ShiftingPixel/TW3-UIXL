@@ -8,17 +8,13 @@ import os
 import random
 import shutil
 import subprocess
-import sys
 from concurrent.futures import ThreadPoolExecutor
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(HERE)
-sys.path.insert(0, ROOT)
-sys.path.insert(0, HERE)
-from tools import paths  # noqa: E402
-import hookmods  # noqa: E402
-import test_redswf  # noqa: E402
+import hookmods
+import test_redswf
+from cli import paths
 
+HERE = os.path.dirname(os.path.abspath(__file__))
 LIMIT = 60          # seconds per call: more is a hang
 PER_INPUT = int(os.environ.get("UIXL_FUZZ", "24"))   # damaged copies of each input (more: UIXL_FUZZ=<n>)
 
@@ -67,8 +63,6 @@ def call(args: list[str]) -> str:
 
 
 def run() -> tuple[list[str], str]:
-    if not paths.GAME:
-        return [], "skipped: the game was not found"
     work = os.path.join(paths.WORK, "fuzz")
     shutil.rmtree(work, ignore_errors=True)
     os.makedirs(work)
@@ -136,15 +130,7 @@ def run() -> tuple[list[str], str]:
                          [cli, "build", "--mods", mods, "--out", os.path.join(work, f"out_{name}_{i}"), "--force",
                           "--modio", os.path.join(work, "no-modio")]))
 
-    with ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as pool:
+    with ThreadPoolExecutor(max_workers=(os.cpu_count() or 4) // 2) as pool:
         results = list(pool.map(lambda j: (j[0], call(j[1])), jobs))
     p = [f"{what}: {bad}" for what, bad in results if bad]
     return p, f"{len(jobs)} damaged inputs"
-
-
-if __name__ == "__main__":
-    probs, note = run()
-    print(note)
-    for x in probs:
-        print("FAIL " + x)
-    sys.exit(1 if probs else 0)

@@ -33,31 +33,6 @@ namespace uixl {
 
 namespace {
 
-const uint8_t OP_CALLPROPERTY = 0x46, OP_CALLPROPVOID = 0x4F, OP_CALLPROPLEX = 0x4C, OP_GETPROPERTY = 0x66,
-              OP_SETPROPERTY = 0x61, OP_GETLEX = 0x60, OP_PUSHBYTE = 0x24, OP_PUSHSHORT = 0x25, OP_PUSHINT = 0x2D,
-              OP_PUSHUINT = 0x2E, OP_PUSHDOUBLE = 0x2F, OP_PUSHSTRING = 0x2C, OP_PUSHTRUE = 0x26, OP_PUSHFALSE = 0x27,
-              OP_NEWARRAY = 0x56, OP_DUP = 0x2A, OP_POP = 0x29, OP_PUSHNULL = 0x20, OP_GETLOCAL0 = 0xD0,
-              OP_PUSHSCOPE = 0x30, OP_CALLSUPER = 0x45, OP_CALLSUPERVOID = 0x4E, OP_RETURNVALUE = 0x48,
-              OP_RETURNVOID = 0x47;
-
-void u30(Bytes& b, uint32_t v) {
-    do {
-        uint8_t x = v & 0x7F;
-        v >>= 7;
-        b.push_back(v ? (x | 0x80) : x);
-    } while (v);
-}
-
-void getlocal(Bytes& b, uint32_t n) {
-    if (n < 4) b.push_back((uint8_t)(0xD0 + n));
-    else { b.push_back(0x62); u30(b, n); }
-}
-
-void setlocal(Bytes& b, uint32_t n) {
-    if (n < 4) b.push_back((uint8_t)(0xD4 + n));
-    else { b.push_back(0x63); u30(b, n); }
-}
-
 // the name of a multiname with a fixed name (QName, Multiname), "" otherwise (runtime names)
 std::string fixed_name(const Abc& a, uint32_t mn) {
     if (!mn || mn >= a.multinames.size()) return "";
@@ -100,6 +75,13 @@ bool member_key_ok(const std::string& key) {
     return key.find(' ') == std::string::npos;
 }
 
+MemberKey parse_member_key(const std::string& key) {
+    if (starts_with(key, "get ")) return {key.substr(4), ABC_GETTER, false};
+    if (starts_with(key, "set ")) return {key.substr(4), ABC_SETTER, false};
+    if (starts_with(key, "static ")) return {key.substr(7), ABC_METHOD, true};
+    return {key, ABC_METHOD, false};
+}
+
 // "30" -> "n:30", "\"abc\"" or "'abc'" -> "s:abc", "true" -> "b:true"; "" if it is none of them
 std::string const_literal(const std::string& text) {
     std::string t = trim(text);
@@ -140,14 +122,9 @@ bool parse_inner_key(const std::string& key, InnerKey& out) {
 
 int member_method(Abc& a, int k, const std::string& member, std::string& error) {
     if (member == "constructor") return (int)a.instances[k].iinit;
-    int kind = ABC_METHOD;
-    std::string name = member;
-    bool is_static = false;
-    if (starts_with(member, "get ")) { kind = ABC_GETTER; name = member.substr(4); }
-    else if (starts_with(member, "set ")) { kind = ABC_SETTER; name = member.substr(4); }
-    else if (starts_with(member, "static ")) { is_static = true; name = member.substr(7); }
-    else if (starts_with(member, "override ")) { error = "inside an !override: hook the method where it is defined"; return -1; }
-    AbcTrait* t = a.find_trait(is_static ? a.classes[k].traits : a.instances[k].traits, name, kind);
+    if (starts_with(member, "override ")) { error = "inside an !override: hook the method where it is defined"; return -1; }
+    const MemberKey key = parse_member_key(member);
+    AbcTrait* t = a.find_trait(key.is_static ? a.classes[k].traits : a.instances[k].traits, key.name, key.kind);
     if (!t) { error = "no such member " + member; return -1; }
     return (int)t->index;
 }
@@ -198,7 +175,6 @@ bool add_inner_hooks(Abc& a, const std::string& cls, const std::string& member,
     std::vector<AbcInstr> ins;
     if (!abc_decode(body->code, ins, error)) return false;
     uint32_t r0 = body->locals, r1 = body->locals + 1;
-    uint32_t hooks = a.qname(a.ns(ABC_PACKAGE_NS, "uixl"), "Hooks");
     std::map<size_t, Bytes> edits;
     std::map<size_t, std::string> by;   // place -> key, for two keys on one place
     for (auto& kp : keys) {
@@ -216,7 +192,7 @@ bool add_inner_hooks(Abc& a, const std::string& cls, const std::string& member,
             if (key.what == "const") {
                 char type = payload[0];
                 std::string v = payload.substr(2);
-                if (type == 's') { c.push_back(OP_PUSHSTRING); u30(c, a.string(v)); }
+                if (type == 's') { c.push_back(OP_PUSHSTRING); emit_u30(c, a.string(v)); }
                 else if (type == 'b') c.push_back(v == "true" ? OP_PUSHTRUE : OP_PUSHFALSE);
                 else {
                     double d = std::strtod(v.c_str(), nullptr);
@@ -226,74 +202,50 @@ bool add_inner_hooks(Abc& a, const std::string& cls, const std::string& member,
                         uint32_t idx = (uint32_t)(it - a.ints.begin());
                         if (it == a.ints.end() || idx == 0) { a.ints.push_back(iv); idx = (uint32_t)a.ints.size() - 1; }
                         c.push_back(OP_PUSHINT);
-                        u30(c, idx);
+                        emit_u30(c, idx);
                     } else {
                         uint32_t idx = 0;
                         for (size_t q = 1; q < a.doubles.size(); q++)
                             if (a.doubles[q] == d) { idx = (uint32_t)q; break; }
                         if (!idx) { a.doubles.push_back(d); idx = (uint32_t)a.doubles.size() - 1; }
                         c.push_back(OP_PUSHDOUBLE);
-                        u30(c, idx);
+                        emit_u30(c, idx);
                     }
                 }
                 edits[p] = c;
                 continue;
             }
             uint32_t mn = (uint32_t)x.args[0];
-            auto head = [&](Bytes& b) {
-                b.push_back(OP_GETLEX);
-                u30(b, hooks);
-                b.push_back(OP_PUSHSTRING);
-                u30(b, a.string(payload));
-                b.push_back(OP_GETLOCAL0);
-            };
+            auto with_name = [&](uint8_t op) { c.push_back(op); emit_u30(c, mn); };
             if (key.what == "call") {
                 c.push_back(OP_NEWARRAY);
-                u30(c, (uint32_t)x.args[1]);
-                setlocal(c, r1);
-                setlocal(c, r0);
-                head(c);
-                getlocal(c, r0);
-                getlocal(c, r0);
-                c.push_back(OP_GETPROPERTY);
-                u30(c, mn);
-                getlocal(c, r1);
-                c.push_back(OP_CALLPROPERTY);
-                u30(c, a.qname(a.ns(ABC_PACKAGE_NS, ""), "site"));
-                u30(c, 5);
+                emit_u30(c, (uint32_t)x.args[1]);
+                emit_setlocal(c, r1);
+                emit_setlocal(c, r0);
+                emit_hooks(a, c, payload);
+                emit_getlocal(c, r0);
+                emit_getlocal(c, r0);
+                with_name(OP_GETPROPERTY);
+                emit_getlocal(c, r1);
+                emit_call(a, c, OP_CALLPROPERTY, "site", 5);
                 if (x.op == OP_CALLPROPVOID) c.push_back(OP_POP);
-            } else if (key.what == "read") {
-                if (x.op == OP_GETLEX) {
-                    c.push_back(OP_GETLEX);
-                    u30(c, mn);
-                    setlocal(c, r1);
-                    head(c);
-                    c.push_back(OP_PUSHNULL);
-                } else {
+            } else {
+                const bool no_object = x.op == OP_GETLEX;
+                if (key.what == "write") emit_setlocal(c, r1);
+                if (!no_object) {
                     c.push_back(OP_DUP);
-                    setlocal(c, r0);
-                    c.push_back(OP_GETPROPERTY);
-                    u30(c, mn);
-                    setlocal(c, r1);
-                    head(c);
-                    getlocal(c, r0);
+                    emit_setlocal(c, r0);
                 }
-                getlocal(c, r1);
-                c.push_back(OP_CALLPROPERTY);
-                u30(c, a.qname(a.ns(ABC_PACKAGE_NS, ""), "filter"));
-                u30(c, 4);
-            } else {   // write
-                setlocal(c, r1);
-                c.push_back(OP_DUP);
-                setlocal(c, r0);
-                head(c);
-                getlocal(c, r0);
-                getlocal(c, r1);
-                c.push_back(OP_CALLPROPERTY);
-                u30(c, a.qname(a.ns(ABC_PACKAGE_NS, ""), "filter"));
-                u30(c, 4);
-                c.push_back(OP_SETPROPERTY);
-                u30(c, mn);
+                if (key.what == "read") {
+                    with_name(x.op);
+                    emit_setlocal(c, r1);
+                }
+                emit_hooks(a, c, payload);
+                if (no_object) c.push_back(OP_PUSHNULL);
+                else emit_getlocal(c, r0);
+                emit_getlocal(c, r1);
+                emit_call(a, c, OP_CALLPROPERTY, "filter", 4);
+                if (key.what == "write") with_name(OP_SETPROPERTY);
             }
             edits[p] = c;
         }
@@ -378,20 +330,17 @@ bool add_override(std::vector<Abc>& abcs, size_t block, const std::string& cls, 
     const AbcTrait* found = nullptr;
     const Abc* decl_abc = nullptr;
     const AbcTrait* decl = nullptr;
-    std::string base = a.instances[k].super_name ? a.full_name_of(a.instances[k].super_name) : "";
-    for (int depth = 0; !base.empty() && depth < 64; depth++) {
-        const Abc* ba = nullptr;
-        int bk = -1;
-        for (auto& x : abcs)
-            if ((bk = x.find_class(base)) >= 0) { ba = &x; break; }
-        if (!ba) break;
-        for (auto& t : ba->instances[bk].traits)
-            if (ba->name_of(t.name) == name && ba->multinames[t.name].kind == ABC_QNAME) {
-                if (!found) { found = &t; found_abc = ba; }
+    std::string base = a.super_of(k);
+    for (int depth = 0; !base.empty() && depth < MAX_BASE_CLASSES; depth++) {
+        ClassAt at = class_in(abcs, base);
+        if (!at.abc) break;
+        for (auto& t : at.abc->instances[at.cls].traits)
+            if (at.abc->name_of(t.name) == name && at.abc->multinames[t.name].kind == ABC_QNAME) {
+                if (!found) { found = &t; found_abc = at.abc; }
                 decl = &t;
-                decl_abc = ba;
+                decl_abc = at.abc;
             }
-        base = ba->instances[bk].super_name ? ba->full_name_of(ba->instances[bk].super_name) : "";
+        base = at.abc->super_of(at.cls);
     }
     if (!found) { error = "no base class of " + cls + " in this file has a method " + name; return false; }
     if (found->kind != ABC_METHOD) { error = name + " is not a method in the base class (getters and setters: not supported)"; return false; }
@@ -424,17 +373,12 @@ bool add_override(std::vector<Abc>& abcs, size_t block, const std::string& cls, 
     bool is_void = sig.ret && found_abc->full_name_of(sig.ret) == "void";
     uint32_t super_mn = a.qname(super_ns, name);
     Bytes c{OP_GETLOCAL0, OP_PUSHSCOPE, OP_GETLOCAL0};
-    for (uint32_t i = 1; i <= n; i++) getlocal(c, i);
+    for (uint32_t i = 1; i <= n; i++) emit_getlocal(c, i);
     c.push_back(is_void ? OP_CALLSUPERVOID : OP_CALLSUPER);
-    u30(c, super_mn);
-    u30(c, n);
+    emit_u30(c, super_mn);
+    emit_u30(c, n);
     c.push_back(is_void ? OP_RETURNVOID : OP_RETURNVALUE);
-    // the scope depth of the class's own methods
-    uint32_t scope = 0;
-    for (auto& t : a.instances[k].traits)
-        if (t.kind == ABC_METHOD || t.kind == ABC_GETTER || t.kind == ABC_SETTER)
-            if (AbcBody* b = a.body_of(t.index)) scope = std::max(scope, b->init_scope);
-    if (AbcBody* b = a.body_of(a.instances[k].iinit)) scope = std::max(scope, b->init_scope);
+    const uint32_t scope = a.method_scope(k);
     a.methods.push_back(m);
     uint32_t mi = (uint32_t)a.methods.size() - 1;
     AbcBody b;

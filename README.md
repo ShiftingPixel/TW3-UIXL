@@ -7,13 +7,14 @@ menu side by side.
 
 UIXL runs as a plugin for the [Witcher 3 Script Extender (TW3SE)](https://www.nexusmods.com/witcher3/mods/13837).
 It does for the interface what [ItemXL](https://github.com/ShiftingPixel/TW3-ItemXL) does for items, abilities,
-recipes, and loot.
+recipes and loot.
 
 ## Download and installation
 
 ### Players
 
-Download the compiled UIXL plugin from [Nexus Mods](https://www.nexusmods.com/witcher3/mods/15943) and follow the installation instructions on that page.
+Download the compiled UIXL plugin from [Nexus Mods](https://www.nexusmods.com/witcher3/mods/15943) and follow the
+installation instructions on that page.
 
 ### Mod authors and developers
 
@@ -22,7 +23,7 @@ then follow [Building and testing](docs/contributing/01-building-and-testing.md)
 compile UIXL with `plugin\build.bat`.
 
 The source ZIP does not contain the compiled plugin or the TW3SE SDK. This SDK must be placed in `third_party\TW3SE-SDK`
-before building: either the SDK that comes with TW3SE, or the source of the
+before building: either the SDK that comes with TW3SE or the source of the
 [TW3SE repository](https://github.com/MaximdeWinter/TW3SE), which has the same `include` and `tools` folders. You do not
 need Git to download or build the source this way.
 
@@ -36,7 +37,7 @@ need Git to download or build the source this way.
 - Gives mods a runtime of small helpers: private members, state of their own, sharp lines in the scaled menus,
   placing next to the game's elements, keyboard and gamepad input, buttons, focus groups and text fields, the game's
   look.
-- Reports conflicts, errors and hooked methods that changed after a game update; a mod can name mods it does not
+- Reports conflicts, errors and hooked methods that changed after a game update. A mod can name mods it does not
   work with, and the notice in the game tells the player which two clash.
 - Watches the mods' files while the game runs: when you save a YAML or `.swf` in your editor, UIXL checks it and
   logs the errors at once, without waiting for the next game start.
@@ -44,7 +45,7 @@ need Git to download or build the source this way.
   VS Code schema.
 
 UIXL writes its result into its own output mod (`Mods\mod00000_UIXL`). It does not modify the installed game files,
-and it never rewrites the game's code: hooks are added next to it.
+and it never rewrites the game's code. Hooks are added next to it.
 
 ## Example
 
@@ -83,12 +84,12 @@ package mods.mymod
 
 The [documentation](docs/README.md) has three parts:
 
-- **For modders:** from [your first mod](docs/modding/01-getting-started.md) to hooks, WitcherScript, your own
-  elements, and troubleshooting.
-- **For authors of classic UI mods:** how a whole-file mod [maps to UIXL](docs/classic-ui-mods/01-from-whole-file-mods.md),
-  and what differs in Scaleform.
+- **For modders:** from [your first mod](docs/modding/01-getting-started.md) to hooks, WitcherScript,
+  [the runtime's classes](docs/modding/08-runtime.md) and troubleshooting.
+- **For authors of classic UI mods:** how a whole-file mod
+  [maps to UIXL](docs/classic-ui-mods/01-from-whole-file-mods.md) and what differs in Scaleform.
 - **For contributors:** [building and testing](docs/contributing/01-building-and-testing.md), architecture, file
-  formats, and what was confirmed in the game.
+  formats and what was confirmed in the game.
 
 The [example mods](docs/modding/14-examples.md) are small, commented mods to learn from.
 
@@ -97,7 +98,7 @@ What changed in each version: [Changelog](CHANGELOG.md).
 ## Limitations
 
 - Timelines of the game's existing sprites (animations) are not changed.
-- Files from mod.io always win over normal mods; UIXL cannot hook those copies.
+- Files from mod.io always win over normal mods. UIXL cannot hook those copies.
 - A change to a mod reaches the game at its next start. While the game runs, UIXL checks changed files and logs the
   result.
 - UIXL does not decompile or ship the game's code. To read it, decompile it on your machine with FFDec.
@@ -110,8 +111,8 @@ automated tests and by hand in the game.
 ## Acknowledgements
 
 UIXL was inspired by Cyberpunk 2077 modding, where most interface mods hook the game's UI scripts with redscript and
-build new elements in code instead of replacing whole UI files. It builds on what [Smooth UI Remastered](https://github.com/exscape/SmoothUIRemastered)
-(MIT) found out about the game's `.redswf` files.
+build new elements in code instead of replacing whole UI files. It builds on what
+[Smooth UI Remastered](https://github.com/exscape/SmoothUIRemastered) (MIT) found out about the game's `.redswf` files.
 
 Thanks to [MaximDeWinter](https://www.nexusmods.com/profile/MaximDeWinter) for creating and maintaining the
 [Witcher 3 Script Extender](https://github.com/MaximdeWinter/TW3SE).

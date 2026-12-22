@@ -193,10 +193,8 @@ bool swf_unpack(const Bytes& swf, SwfFile& out, std::string& error) {
         if (!zlib_inflate(swf.data() + 8, swf.size() - 8, out.body, (size_t)declared + (1 << 20)) &&
             out.body.size() < declared - 8)
             return fail(error, "the SWF's zlib stream is corrupt");
-    } else if (out.sig == "GFX" || out.sig == "FWS") {
-        out.body.assign(swf.begin() + 8, swf.end());
     } else {
-        return fail(error, "no SWF signature");
+        out.body.assign(swf.begin() + 8, swf.end());
     }
     if (out.body.size() < declared - 8) return fail(error, "the SWF is shorter than its header states");
     out.padding = out.body.size() - (declared - 8);

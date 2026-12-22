@@ -1,8 +1,8 @@
 # File formats
 
 UIXL reads and writes five nested formats: the bundle that holds a UI file, the `.redswf` container, the SWF inside
-it, the ABC bytecode inside the SWF, and the textures next to the SWF. This page summarises each as far as UIXL uses
-it; the comment at the top of each source file has the byte layout.
+it, the ABC bytecode inside the SWF and the textures next to the SWF. This page summarises each as far as UIXL uses
+it. The comment at the top of each source file has the byte layout.
 
 ```
 blob0.bundle                           # the archive: bundle.cpp, pack.cpp
@@ -16,7 +16,7 @@ blob0.bundle                           # the archive: bundle.cpp, pack.cpp
 ## Bundles
 
 The game keeps its files in `.bundle` archives (`POTATO70`): a header, a table with one entry per file (name, offset,
-sizes, CRC, compression), then the data. Two table layouts occur (game 4.x/5.x and classic `wcc_lite`); the one whose
+sizes, CRC, compression), then the data. Two table layouts occur (game 4.x/5.x and classic `wcc_lite`). The one whose
 entries all fit into the file is the right one. Compression is none, zlib or LZ4 block.
 
 UIXL writes its output as `blob0.bundle` with the files stored uncompressed (the game reads that), and
@@ -44,8 +44,8 @@ layout and are written as 164.
 ## SWF
 
 The game's SWF files start with `CFX` (zlib compressed) or `GFX` (uncompressed), Scaleform's names for `CWS` and
-`FWS`; the rest is a normal SWF: version, length, frame rectangle, rate, count, then tags. The game's files have
-padding after the `End` tag, past the stated length; UIXL drops it.
+`FWS`. The rest is a normal SWF: version, length, frame rectangle, rate, count, then tags. The game's files have
+padding after the `End` tag, past the stated length. UIXL drops it.
 
 A tag header is `u16 (code << 6 | length)`, with length `0x3F` meaning a `u32` length follows. The long form is kept
 as read, so unchanged tags write the same bytes. `DefineSprite` (39) holds its own tag list. Unknown tags, Scaleform's
@@ -68,12 +68,13 @@ namespace, namespace set, multiname; each stored as count + 1 with an implicit e
 and classes, scripts, method bodies. Integers are variable-length `u30`/`s32`.
 
 `abc.cpp` keeps everything, so an unchanged file writes the same bytes. One exception the format allows: a `u30`
-written with more bytes than needed reads correctly and is written in its short form; the reader counts those, so the
+written with more bytes than needed reads correctly and is written in its short form. The reader counts those, so the
 roundtrip test can tell them apart from real differences. Metadata entries store their keys first, then their values
 (as Flash writes them; the AVM2 overview says pairs).
 
-UIXL changes the game's ABC only by adding: new methods, traits, pool entries, and renamed traits for the originals.
-The runtime and every mod's code go in as `DoABC` tags of their own.
+UIXL leaves the game's code as it is wherever possible. A hook adds a new method, and the original keeps its code under
+another name. Only two kinds of hooks change existing code. A hook inside a method replaces single instructions, and a
+constructor hook adds a call before each return. The runtime and the code of each mod get their own `DoABC` tags.
 
 ### The chain string
 
@@ -84,22 +85,16 @@ in chain order:
 <target>;<kind>|<mod>|<function>;<kind>|<mod>|<function>...
 ```
 
-`kind` is `b` (before), `w` (wrap), `r` (replace), `a` (after) or `f` (filter); `function` is
+`kind` is `b` (before), `w` (wrap), `r` (replace), `a` (after) or `f` (filter). `function` is
 `package.Class.function`. `;s` marks a chain with `stats` on. The runtime parses a chain once and keeps it.
 
 ## Textures
 
 `CSwfTexture`: properties `width`, `height`, `compression` (`TCM_DXTAlpha` for DXT5, `TCM_DXTNoAlpha` for DXT1),
 `textureGroup`, `linkageName` (the `.dds` name the SWF refers to); then the body: `u32 0`, `u32 1`, width, height,
-pitch, data size, the DXT data (one mip), and a 4-byte tail.
+pitch, data size, `u32 16` (the same in every texture of the game) and the DXT data (one mip) as in a DDS file.
 
-**The DXT data is not in DDS order.** In each 8-byte half of a block (the alpha half of DXT5, the color half) the two
-32-bit words are swapped: the indices come first, then the end points. `dxt_swap_order` swaps them, the same way in
-both directions; `uixl-cli textures --export` writes DDS order, and every replacement is swapped into the game's
-order. Tools that read the raw data as DDS see a recognisable outline (the alpha blocks partly line up) but garbled
-colours.
-
-The SWF refers to a texture with `DefineExternalImage2`; an atlas has `DefineSubImage` tags that cut pieces out of it
+The SWF refers to a texture with `DefineExternalImage2`. An atlas has `DefineSubImage` tags that cut pieces out of it
 by position, which is why a replacement of an atlas must keep its size.
 
 PNG reading (8-bit gray, gray + alpha, RGB, RGBA and palette, not interlaced) and DXT encoding (by the bounding box of

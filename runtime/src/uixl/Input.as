@@ -25,6 +25,7 @@ package uixl
 	 *   nav     LEFT, RIGHT, UP, DOWN, PRESS (A, Enter, Space), BACK (B, Escape) or null; the raw code is in navCode.
 	 *           The D-pad comes twice: with nav null (navCode dpad_up ...), then as the arrow key with pad false
 	 *   down    pressed now; up: let go; repeat: held and repeated by the game
+	 *   stick   the right stick: LEFT, RIGHT, UP, DOWN, else null
 	 *   pad     from the gamepad; code: the key code (keyboard)
 	 */
 	public class Input
@@ -37,6 +38,8 @@ package uixl
 		public static const BACK:String = "back";
 
 		public static const PRIORITY:int = 1000;
+		private static const FIRST:int = 5001;
+		private static const STICK:String = "rightStick";   // the game's names: rightStickLeft ...
 
 		/** fn(event) for every input event on the stage; returns a function that stops listening */
 		public static function listen(stage:Object, fn:Function, priority:int = 1000):Function
@@ -97,6 +100,7 @@ package uixl
 			var finish:Function = function():void {
 				if (done) return;
 				done = true;
+				captures--;
 				delegate.removeEventListener(type, f);
 				if (menu) Data.call(menu, "OnUixlCapture", false);
 			};
@@ -108,7 +112,9 @@ package uixl
 				if (!ending) safe(fn, e);
 				else { consume(e); if (count <= 0) finish(); }
 			};
+			forgetHeld();
 			delegate.addEventListener(type, f, false, priority, false);
+			captures++;
 			if (menu) Data.call(menu, "OnUixlCapture", true);
 			return function(now:Boolean = false):void {
 				ending = true;
@@ -116,10 +122,28 @@ package uixl
 			};
 		}
 
+		/** a capture() runs: the keys are its own */
+		internal static function get capturing():Boolean { return captures > 0; }
+
+		private static var captures:int = 0;
+
+		/** fn(event) before anything of this UI file sees the event, also before a capture(); returns a function that stops it */
+		internal static function first(fn:Function):Function
+		{
+			var type:String = eventType();
+			var delegate:Object = null;
+			try { delegate = (def("scaleform.clik.managers.InputDelegate") as Object).getInstance(); } catch (e:*) {}
+			if (!delegate || !type) return function():void {};
+			var f:Function = function(e:Event):void { safe(fn, e); };
+			delegate.addEventListener(type, f, false, FIRST, false);
+			return function():void { delegate.removeEventListener(type, f); };
+		}
+
 		/**
 		 * UIXL's own hook (build.cpp) after configUI of the glossary's frame, a UI file around the glossary's menus with
 		 * keys of its own: LT and RT change the tab, B and Escape close it. uixl.ws writes into the frame's field "uixlCapture"
-		 * while a menu in it captures; the frame's input is consumed then, and so is the release of a key pressed then.
+		 * which keys a menu in it takes: "1" for all (capture), else their codes, each between spaces (KeyHints). The frame's
+		 * input is consumed then, and so is the release of a key pressed then.
 		 */
 		public static function frame(self:Object):void
 		{
@@ -133,10 +157,12 @@ package uixl
 			delegate.addEventListener(type, function(e:Event):void {
 				var i:Object = read(e);
 				var key:String = i.pad + ":" + i.code;
-				var on:Boolean = flag.text != "";
+				var on:Boolean = flag.text == "1" || (i.navCode && flag.text.indexOf(" " + i.navCode + " ") >= 0)
+					|| (!i.pad && i.code > 0 && flag.text.indexOf(" " + i.code + " ") >= 0);
 				if (!on && !held[key]) return;
-				if (i.up) delete held[key];
-				else held[key] = true;
+				if (!i.up) held[key] = true;
+				else if (held[key]) delete held[key];
+				else forgetHeld();
 				consume(e);
 			}, false, 5000, false);
 		}
@@ -234,6 +260,14 @@ package uixl
 			};
 		}
 
+		// The game repeats a key by itself until it sees the release. A capture takes the release of a key that was already
+		// down when it began, and without this the game would go on pressing that key.
+		private static function forgetHeld():void
+		{
+			var m:Object = manager();
+			if (m) m.reset();
+		}
+
 		private static function manager():Object
 		{
 			var c:Object = def("red.game.witcher3.managers.InputManager");
@@ -243,13 +277,14 @@ package uixl
 		/** the event in one shape (see above); an event that is not an input event gives nav null and down false */
 		public static function read(event:Object):Object
 		{
-			var out:Object = {nav: null, navCode: null, code: 0, down: false, up: false, repeat: false, pad: false, shift: false};
+			var out:Object = {nav: null, stick: null, navCode: null, code: 0, down: false, up: false, repeat: false, pad: false, shift: false};
 			var d:Object = event ? event.details : null;
 			if (!d) return out;
 			var value:Object = def("scaleform.clik.constants.InputValue");
 			var nav:Object = def("scaleform.clik.constants.NavigationCode");
 			var n:String = d.navEquivalent ? String(d.navEquivalent) : null;
 			out.navCode = n;
+			if (n && n.indexOf(STICK) == 0) out.stick = n.substr(STICK.length).toLowerCase();
 			out.code = int(d.code);
 			// The game sets fromJoystick for the left stick alone; the buttons and the D-pad have codes of their own (KeyCode)
 			out.pad = d.fromJoystick == true || (out.code >= 136 && out.code <= 151) || (out.code >= 201 && out.code <= 208) || out.code >= 1000;

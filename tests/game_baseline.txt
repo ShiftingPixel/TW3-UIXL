@@ -4,14 +4,54 @@
 witcher3.exe 5.0.17.31492
 
 [witcherscript]
-wraps CR4CommonMenu.OnClosingMenu: event OnClosingMenu()
-wraps CR4CommonMenu.OnHotkeyTriggered: event OnHotkeyTriggered(keyCode:EInputKey)
-wraps CR4CommonMenu.OnInputHandled: event OnInputHandled(NavCode:string, KeyCode:int, ActionId:int)
-wraps CR4InventoryMenu.OnInputHandled: event OnInputHandled(NavCode:string, KeyCode:int, ActionId:int)
-wraps CR4MenuBase.OnClosingMenu: event OnClosingMenu()
-wraps CR4MenuPopup.OnClosingMenu: event OnClosingMenu()
-wraps CR4MenuPopup.OnInputHandled: event OnInputHandled(NavCode:string, KeyCode:int, ActionId:int)
-wraps CR4Player.OnSpawned: event OnSpawned( spawnData : SEntitySpawnData )
+uses (global).GetHoldLabel: function GetHoldLabel():string {body 047aed564d3e}
+uses (global).Sleep: import latent function Sleep( time : float )
+uses CEntity.AddTimer: import final function AddTimer( timerName : name, period : float, optional repeats : bool , optional scatter : bool , optional group : ETickGroup , optional saveable : bool , optional overrideExisting : bool ) : int
+uses CGame.GetCurrentViewportResolution: import final function GetCurrentViewportResolution( out width : int, out height : int ) : void
+uses CHud.GetHudFlash: import final function GetHudFlash() : CScriptedFlashSprite
+uses CInputManager.CloseVirtualKeyboard: import final function CloseVirtualKeyboard()
+uses CInputManager.IsVirtualKeyboardActive: import final function IsVirtualKeyboardActive() : bool
+uses CInputManager.OpenVirtualKeyboard: import latent function OpenVirtualKeyboard( virtualKeyboardConfig : SVirtualKeyboardConfig, optional timeout : float ) : string
+uses CMenu.GetMenuFlash: import final function GetMenuFlash() : CScriptedFlashSprite
+uses CPopup.GetPopupFlash: import final function GetPopupFlash() : CScriptedFlashSprite
+uses CR4CommonMenu.GatherBindersArray: protected function GatherBindersArray(out resultArray : CScriptedFlashArray, bindersList : array<SKeyBinding>, optional level:int, optional isContextBinding:bool) {body 47f303c52378}
+uses CR4CommonMenu.SetMenuNavigationEnabled: public function SetMenuNavigationEnabled(enabled:bool) : void {body 5b12172a489c}
+uses CR4CommonMenu.m_GFxBindings: protected var m_GFxBindings : array<SKeyBinding>
+uses CR4CommonMenu.m_contextBindings: protected var m_contextBindings : array<SKeyBinding>
+uses CR4CommonMenu.m_defaultBindings: protected var m_defaultBindings : array<SKeyBinding>
+uses CR4Game.GetGuiManager: import final function GetGuiManager() : CR4GuiManager
+uses CR4GuiManager.GetCommonMenu: public function GetCommonMenu() : CR4CommonMenu {body 8ab866b96512}
+uses CR4GuiManager.ShowNotification: public function ShowNotification(messageText : string, optional duration : float, optional queue : bool ) : void {body 423fe13e68db}
+uses CR4MenuBase.GetCommonMenu: protected function GetCommonMenu():CR4CommonMenu {body 2df6c297487b}
+uses CR4MenuBase.GetParentMenu: function GetParentMenu() : CR4MenuBase {body 424a8ee4a775}
+uses CR4MenuBase.OnUpdateGFxButtonsList: event OnUpdateGFxButtonsList() {body 375f0ba48408}
+uses CR4MenuBase.SetMenuNavigationEnabled: function SetMenuNavigationEnabled(enabled:bool) : void {body b8fa871d5405}
+uses CR4MenuBase.m_flashValueStorage: protected var m_flashValueStorage : CScriptedFlashValueStorage
+uses CScriptableState.OnEnterState: event OnEnterState( prevStateName : name ) {body bf21a9e8fbc5}
+uses CScriptedFlashSprite.GetChildFlashSprite: import final function GetChildFlashSprite( memberName : string ) : CScriptedFlashSprite
+uses CScriptedFlashSprite.GetChildFlashTextField: import final function GetChildFlashTextField( memberName : string ) : CScriptedFlashTextField
+uses CScriptedFlashSprite.SetPosition: import final function SetPosition( x : float, y : float )
+uses CScriptedFlashTextField.SetText: import final function SetText( text : string )
+uses CScriptedFlashValueStorage.CreateTempFlashArray: import final function CreateTempFlashArray() : CScriptedFlashArray
+uses CScriptedFlashValueStorage.SetFlashArray: import final function SetFlashArray( key : string, value : CScriptedFlashArray )
+uses IScriptable.GotoState: import function GotoState( optional newState : name, optional keepStack : bool, optional forceEvents : bool )
+uses SKeyBinding.Gamepad_NavCode: var Gamepad_NavCode : string
+uses SKeyBinding.HoldDuration: var HoldDuration : float
+uses SKeyBinding.IsHold: var IsHold : bool
+uses SKeyBinding.IsLocalized: var IsLocalized : bool
+uses SKeyBinding.Keyboard_KeyCode: var Keyboard_KeyCode : int
+uses SKeyBinding.LocalizationKey: var LocalizationKey : string
+uses SVirtualKeyboardConfig.defaultStr: import var defaultStr : string
+uses SVirtualKeyboardConfig.titleStr: import var titleStr : string
+wraps CR4CommonMenu.OnClosingMenu: event OnClosingMenu() {body a8f07ad389ac}
+wraps CR4CommonMenu.OnHotkeyTriggered: event OnHotkeyTriggered(keyCode:EInputKey) {body 2431d06bb4bc}
+wraps CR4CommonMenu.OnInputHandled: event OnInputHandled(NavCode:string, KeyCode:int, ActionId:int) {body 57f79addfe8a}
+wraps CR4CommonMenu.UpdateInputFeedback: public function UpdateInputFeedback():void {body 7d1be9ab2433}
+wraps CR4InventoryMenu.OnInputHandled: event OnInputHandled(NavCode:string, KeyCode:int, ActionId:int) {body d4e5cf4ae5d6}
+wraps CR4MenuBase.OnClosingMenu: event OnClosingMenu() {body 449d5668404f}
+wraps CR4MenuPopup.OnClosingMenu: event OnClosingMenu() {body 930854864006}
+wraps CR4MenuPopup.OnInputHandled: event OnInputHandled(NavCode:string, KeyCode:int, ActionId:int) {body 825da7da1777}
+wraps CR4Player.OnSpawned: event OnSpawned( spawnData : SEntitySpawnData ) {body 74e4796a2968}
 
 [runtime]
 red.core.events.GameEvent (2 copies, members of componentslib's)

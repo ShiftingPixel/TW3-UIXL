@@ -174,7 +174,8 @@ package uixl.style
 		/**
 		 * A control drawn as the band of the map's region name (as "SKELLIGE"), width x height units, in every state:
 		 *   normal: band frame, gold capitals; not lit: dimmed text
-		 *   hover or focused: the white marker of the game's selected band, fading in and out (not when disabled); c.active: gold lines; c.disabled: dimmed
+		 *   hover or focused: the white marker of the game's selected band, fading in and out (not when disabled)
+		 *   c.active: gold lines; c.disabled: dimmed
 		 *   c.pressed with c.onHold: a fill that grows from holdFrom (ms, default c.clickMs) to c.holdMs
 		 *   editing: gold lines, text with a cursor ("_"). A uixl.TextEntry in label is recognized: gold lines, and the
 		 *   label is left to it until it ends

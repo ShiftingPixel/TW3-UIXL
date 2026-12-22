@@ -6,9 +6,9 @@ next page, [Hooks](04-hooks.md).
 
 ## Files and documents
 
-UIXL reads every `*.yaml` and `*.yml` file in the mod's `uixl` folder and its subfolders. The file names are free;
-split a mod into files by topic if it grows. A file may hold several **documents**, separated by a line `---`. Each
-document stands alone: its own `$code`, its own conditions.
+UIXL reads every `*.yaml` and `*.yml` file in the mod's `uixl` folder and its subfolders. The file names are free.
+Split a mod into files by topic if it grows. A file may hold several **documents**, separated by a line `---`. Each
+document stands alone and has its own `$code` and its own conditions.
 
 ```yaml
 # document 1: always
@@ -32,23 +32,24 @@ swf:
 ## A document
 
 ```yaml
-$code: mymod.swf                                       # the mod's compiled code, relative to this YAML; a list for several files
-$requires: [modOtherMod]                               # optional: skip this document unless these mods are installed
-$incompatible: [modOtherMenu]                          # optional: leave this mod out when one of these is installed
-$if: {mod: modOtherMod}                                # optional: skip it unless the condition holds
-$after: [modOtherMod]                                  # optional: this mod comes after these in the load order (wins over them)
+$code: mymod.swf                   # the mod's compiled code, relative to this YAML; a list for several files
+$requires: [modOtherMod]           # optional: skip this document unless those mods are installed
+$incompatible: [modOtherMenu]      # optional: leave this mod out when one of those is installed
+$if: {mod: modOtherMod}            # optional: skip it unless the condition holds
+$after: [modOtherMod]              # optional: this mod comes after those in the load order (wins over them)
 swf:
-  hud:                                                 # a UI file by name (uixl-cli list)
+  hud:                             # a UI file by name (uixl-cli list)
     class:
-      red.game.witcher3.hud.Hud:                       # a class of that file (uixl-cli classes hud)
-        configUI:                                      # several hooks on one method: a list
+      red.game.witcher3.hud.Hud:   # a class of that file (uixl-cli classes hud)
+        configUI:                  # several hooks on one method: a list
           - !before mods.mymod.MyMod.beforeConfigUI
           - !after mods.mymod.MyMod.afterConfigUI
         get hudName: !after mods.mymod.MyMod.afterHudName
-    access: [red.game.witcher3.hud.HudModuleManager]   # optional: more classes for uixl.Access
-    texture:                                           # optional: images of the game replaced
+    # optional: more classes for uixl.Access
+    access: [red.game.witcher3.hud.HudModuleManager]
+    texture:                       # optional: images of the game replaced
       Mouse_LeftBtn.png: my_mouse.png
-  "*":                                                 # every UI file that defines the class
+  "*":                             # every UI file that defines the class
     class:
       red.game.witcher3.slots.SlotBase:
         updateData: !after mods.mymod.MyMod.afterSlotData
@@ -61,8 +62,8 @@ swf:
 | `class` | classes of the file, each with its keys (methods) and hooks ([Hooks](04-hooks.md)) |
 | `access` | classes that `uixl.Access` should reach although no hook names them (a base class, a component) |
 | `texture` | the file's textures by export or `.dds` name, each with an image next to the YAML ([Graphics and textures](07-graphics-and-textures.md)) |
-| `$requires` | mod folder names; when one is missing or disabled, the document is skipped with an error |
-| `$incompatible` | mod folder names; when one is installed and enabled, the mod is left out with an error that the notice in the game names |
+| `$requires` | mod folder names. When one is missing or disabled, the document is skipped with an error |
+| `$incompatible` | mod folder names. When one is installed and enabled, the mod is left out with an error that the notice in the game names |
 | `$if` | a condition; when it does not hold, the document is skipped |
 | `$after` | mod folder names this mod must follow in the load order |
 
@@ -70,7 +71,7 @@ swf:
 
 The `.swf` your code was compiled into ([Getting started](01-getting-started.md#5-compile)), relative to the YAML
 file. A list takes several files: `$code: [ui.swf, icons.swf]`. Documents of the same mod may share one `.swf` or
-name different ones. The file must lie in the mod's own folder; a path that leads out of it (`..\..\other.swf`) is
+name different ones. The file must lie in the mod's own folder. A path that leads out of it (`..\..\other.swf`) is
 an error. The same holds for the images of `texture`.
 
 A document with only textures needs no `$code`.
@@ -78,7 +79,7 @@ A document with only textures needs no `$code`.
 ## `swf`: files
 
 The keys under `swf` are UI files by their short name, as `uixl-cli list` prints it: `hud`, `panel_inventory`,
-`gwint_game`. The file must exist; a typo is an error with a suggestion.
+`gwint_game`. The file must exist. A typo is an error with a suggestion.
 
 `"*"` (quoted: a bare `*` means something else in YAML) stands for every UI file that defines the classes listed
 under it. Use it when a class should change wherever the game uses it:
@@ -91,13 +92,13 @@ swf:
         populateItemData: !wrap mods.mymod.MyMod.wrapPopulate
 ```
 
-A class is not the same in every file: some copies lack members the others have. Under `"*"`, a key that does not
-fit a file only leaves that file out, and the report notes it in a `[*]` line. It is an error only when the key fits
-none of the files.
+A class is not the same in every file. Some copies lack members the others have. Under `"*"`, a key that does not fit a
+file only leaves out that file and the report notes it in a `[*]` line. It is an error only when the key fits none of
+the files.
 
 Without `"*"`, only the named file's copy of the class is hooked. When the class is defined in other files too, the
 report warns ("defined in N other file(s) too ... only hud's copy is hooked"): the hook does not run where the game
-uses another copy. If that is what you want, the warning can stay; otherwise move the class under `"*"`.
+uses another copy. If that is what you want, the warning can stay. Otherwise move the class under `"*"`.
 
 ## `class`: classes and keys
 
@@ -137,13 +138,13 @@ package mods.mymod
 ```
 
 The packages `uixl`, `red`, `scaleform`, `flash`, `fl`, `com`, `mx` and `adobe` are locked. They hold the game's
-classes and UIXL's runtime, so a mod may not define a class in them; doing so is an error. A class name must also be
+classes and UIXL's runtime, so a mod may not define a class in them. Doing so is an error. A class name must also be
 unique across mods: if two mods define a class with the same full name, that is an error too.
 
 ## `access`
 
 With `uixl.Access`, a mod reads and writes private and protected members
-([Writing AS3](05-writing-as3.md#private-and-protected-members-uixlaccess)). This works for every class the mod hooks
+([The runtime](08-runtime.md#uixlaccess-private-and-protected-members)). This works for every class the mod hooks
 and for their base classes in the same file. To reach the members of any other class, list it under `access`:
 
 ```yaml
@@ -175,10 +176,10 @@ $requires: [modOtherMod]
 ```
 
 The document is used only when every named mod is installed and enabled. If one is missing, the document is skipped
-with an error that names the missing mod ("needs modX (not installed or disabled); this document is skipped"). As
-with every error of a mod, the build then leaves the whole mod out, not only this document.
+with an error that names the missing mod ("needs modX (not installed or disabled). This document is skipped"). As
+with every error of a mod, the build then leaves out the whole mod, not only this document.
 
-An error reaches the player: the report lists it, and the notice after loading a save counts it. Use `$requires`
+Players see such an error. The report lists it, and the notice after loading a save counts it. Use `$requires`
 only for a real dependency: a document that cannot work without the other mod, whose absence the player should fix.
 For an optional patch, a document that only adds something when another mod happens to be installed, use
 `$if: {mod: ...}`: it skips the document silently.
@@ -189,16 +190,16 @@ For an optional patch, a document that only adds something when another mod happ
 $incompatible: [modOtherMenu]
 ```
 
-The mod does not work with the named mods. When one of them is installed and enabled, the build leaves this mod out
-with an error ("does not work with modOtherMenu (installed and enabled), says its $incompatible; modMyMod is left
-out. Remove or disable one of them"). The other mod is built as usual.
+The mod does not work with the named mods. When one of them is installed and enabled, the build leaves out this mod with
+an error ("does not work with modOtherMenu (installed and enabled), says its $incompatible. modMyMod is left out. Remove
+or disable one of them"). The other mod is built as usual.
 
 Unlike other errors, the notice after loading a save names both mods, so the player sees at once what to remove:
-"UIXL: modMyMod does not work with modOtherMenu and is left out; remove or disable one of them."
+"UIXL: modMyMod does not work with modOtherMenu and is left out. Remove or disable one of them."
 
 Use it when both mods cannot work at the same time, for example when they change the same menu in ways that exclude
 each other. When your mod only needs to behave differently with the other mod, use `$if` instead and keep it
-working. Write it in one document of the mod; it applies to the whole mod either way.
+working. Write it in one document of the mod. It applies to the whole mod either way.
 
 ### `$if`
 
@@ -209,7 +210,7 @@ $if: {any: [{mod: modA}, {mod: modB}]}   # at least one
 $if: [{mod: modA}, {not: {mod: modB}}]   # a list: all must hold
 ```
 
-Unlike `$requires`, a condition that does not hold is no error: the document is left out, and the report notes it
+Unlike `$requires`, a condition that does not hold is no error. The document is left out, and the report notes it
 with an `[if]` line. Use it for optional patches and for alternatives: one document for the game's menu, another for
 the menu of a mod that rebuilds it.
 
@@ -220,7 +221,7 @@ $after: [modOtherMod]
 ```
 
 UIXL applies this mod after the named mods, so it wins over them: its `!wrap` is outside theirs, its `!before` runs
-first, and a `!replace` conflict is decided for it. It applies to the whole mod, not only to the document.
+first and a `!replace` conflict is decided for it. It applies to the whole mod, not only to the document.
 
 "After" here is UIXL's order of applying, the reverse of the game's list in `mods.settings`.
 [Load order and compatibility](09-load-order-and-compatibility.md#the-load-order) explains both orders and how the

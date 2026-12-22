@@ -30,6 +30,15 @@ std::string trim(const std::string& s);
 bool starts_with(const std::string& s, const std::string& p);
 bool ends_with(const std::string& s, const std::string& p);
 std::vector<std::string> split(const std::string& s, char sep);
+std::string to_utf8(const std::wstring& w);
+std::wstring to_wide(const std::string& s);   // from UTF-8
+// the elements of a list or set as one text
+template <class C>
+std::string join(const C& parts, const char* sep = ", ") {
+    std::string out;
+    for (auto& p : parts) out += (out.empty() ? "" : sep) + p;
+    return out;
+}
 uint64_t fnv1a64(const std::string& s);
 uint32_t crc32(const uint8_t* data, size_t n, uint32_t crc = 0);
 std::string fmt_double(double v);  // Python: f"{v:.6f}".rstrip("0").rstrip(".")
@@ -153,10 +162,9 @@ struct SwfTexture {
     std::string linkage, compression;   // "hud{f037a0b8}_i3.dds", "TCM_DXTAlpha"
     uint32_t width = 0, height = 0, pitch = 0, data_size = 0;
     bool dxt5 = false;
-    size_t width_prop = 0, height_prop = 0, body = 0;   // offsets in the file
+    size_t width_prop = 0, height_prop = 0, body = 0, data = 0;   // offsets in the file
 };
 std::vector<SwfTexture> swf_textures(const RedSwf& r);
-void dxt_swap_order(Bytes& data);
 // a texture name as a mod may write it: lower case, without the {...} the game's export adds (it changes with a patch)
 std::string texture_key(const std::string& s);
 Bytes texture_chunk(const RedSwf& r, const SwfTexture& t, uint32_t w, uint32_t h, const Bytes& data);
@@ -178,7 +186,7 @@ Bytes swf_pack(const SwfFile& f, const std::string& sig);   // sig decides compr
 
 enum : uint16_t {
     SWF_END = 0, SWF_SHOW_FRAME = 1, SWF_DEFINE_SPRITE = 39, SWF_FRAME_LABEL = 43, SWF_EXPORT_ASSETS = 56,
-    SWF_DO_ABC1 = 72, SWF_SYMBOL_CLASS = 76, SWF_DO_ABC = 82,
+    SWF_DO_ABC1 = 72, SWF_SYMBOL_CLASS = 76, SWF_DO_ABC = 82, SWF_DEFINE_SUB_IMAGE = 1008, SWF_DEFINE_EXTERNAL_IMAGE2 = 1009,
 };
 
 struct SwfTag {
@@ -208,12 +216,27 @@ SwfTag swf_doabc_tag(const DoAbc& d);                                // always D
 // SymbolClass (76) and ExportAssets (56) share a layout: u16 count, then (u16 id, name) pairs
 std::vector<std::pair<uint16_t, std::string>> swf_symbols(const SwfTag& t);
 SwfTag swf_symbol_tag(uint16_t code, const std::vector<std::pair<uint16_t, std::string>>& entries);
+// DefineExternalImage2: u16 image id, u16 character id, u16 format, u16 width, u16 height, then the export name and the
+// file name, each after a length byte
+struct ExternalImage { uint16_t id = 0; std::string export_name, file; };
+bool swf_external_image(const SwfTag& t, ExternalImage& out);
 std::string swf_frame_label(const SwfTag& t);
 int swf_character_id(const SwfTag& t);
 void swf_walk(std::vector<SwfTag>& tags, const std::function<void(SwfTag&, int depth)>& fn, int depth = 0);
 
 // ----- abc -----
 // abc.cpp: the AVM2 bytecode of a DoABC tag
+
+// the instructions UIXL writes or looks for
+enum : uint8_t {
+    OP_NOP = 0x02, OP_PUSHNULL = 0x20, OP_PUSHUNDEFINED = 0x21, OP_PUSHBYTE = 0x24, OP_PUSHSHORT = 0x25,
+    OP_PUSHTRUE = 0x26, OP_PUSHFALSE = 0x27, OP_POP = 0x29, OP_DUP = 0x2A, OP_PUSHSTRING = 0x2C, OP_PUSHINT = 0x2D,
+    OP_PUSHUINT = 0x2E, OP_PUSHDOUBLE = 0x2F, OP_PUSHSCOPE = 0x30, OP_CALLSUPER = 0x45, OP_CALLPROPERTY = 0x46,
+    OP_RETURNVOID = 0x47, OP_RETURNVALUE = 0x48, OP_CALLPROPLEX = 0x4C, OP_CALLSUPERVOID = 0x4E, OP_CALLPROPVOID = 0x4F,
+    OP_NEWARRAY = 0x56, OP_FINDPROPSTRICT = 0x5D, OP_FINDPROPERTY = 0x5E, OP_GETLEX = 0x60, OP_SETPROPERTY = 0x61,
+    OP_GETLOCAL = 0x62, OP_SETLOCAL = 0x63, OP_GETPROPERTY = 0x66, OP_INITPROPERTY = 0x68, OP_COERCE = 0x80,
+    OP_GETLOCAL0 = 0xD0, OP_SETLOCAL0 = 0xD4,   // 0 to 3 have an instruction each
+};
 
 enum : uint8_t {
     // multiname kinds
@@ -306,10 +329,17 @@ struct Abc {
     std::string full_name_of(uint32_t mn_index) const;   // "red.game.witcher3.hud.Hud" (package.name)
     uint8_t ns_kind_of(uint32_t mn_index) const;         // namespace kind of a QName, 0 otherwise
     int find_class(const std::string& full_name) const;  // index in instances/classes, -1
+    std::string super_of(int cls) const;                 // the full name of the base class, "" for none
+    uint32_t method_scope(int cls);                      // the scope depth of the class's own methods
     AbcTrait* find_trait(std::vector<AbcTrait>& traits, const std::string& name, int kind = -1);
     AbcBody* body_of(uint32_t method);
     std::vector<uint32_t> class_namespaces(int cls) const;   // namespaces of the class's own members
 };
+
+// the block of a file that defines a class, and the class's index there; {nullptr, -1} without one
+struct ClassAt { Abc* abc = nullptr; int cls = -1; };
+const int MAX_BASE_CLASSES = 64;   // a class this far from its first base class is taken for one that extends itself
+ClassAt class_in(std::vector<Abc>& abcs, const std::string& full_name);
 
 // abc_code.cpp: instructions, and a hash of a class independent of pool indices (copies in different files compare)
 struct AbcInstr {
@@ -320,6 +350,7 @@ struct AbcInstr {
 bool abc_decode(const Bytes& code, std::vector<AbcInstr>& out, std::string& error);
 bool abc_insert_before(AbcBody& body, uint8_t at, const Bytes& snippet, std::string& error);
 bool abc_rewrite(AbcBody& body, const std::map<size_t, Bytes>& edits, std::string& error);   // instruction number -> code
+bool abc_prune(const Abc& a, Abc& out, std::string& error);   // only what the scripts reach, with the constants it uses
 const char* abc_op_name(uint8_t op);
 uint64_t abc_class_hash(const Abc& a, int cls);
 uint64_t abc_method_hash(const Abc& a, uint32_t method);   // signature and code, without pool indexes
@@ -357,6 +388,7 @@ bool ui_read_abcs(const BundleEntry& e, std::vector<Abc>& out, std::string& erro
 // ----- runtime -----
 // runtime_abc.cpp, made by tools/build_runtime.py: UIXL's runtime (package uixl) as ABC
 extern const char* const RUNTIME_VERSION;
+const std::map<std::string, int>& runtime_api();   // public class or member -> the runtime version that brought it
 extern const char* const RUNTIME_SOURCES_SHA256;
 Bytes runtime_abc();
 std::vector<std::pair<std::string, std::string>> runtime_sources();   // (path below runtime/src, text) for compile
@@ -375,6 +407,8 @@ struct InnerKey {
     int nth = 0;                        // the n-th place (from 1); 0: every place
 };
 bool member_key_ok(const std::string& key);                       // name, get/set/static/override name, constructor
+struct MemberKey { std::string name; int kind = ABC_METHOD; bool is_static = false; };
+MemberKey parse_member_key(const std::string& key);               // "get name" -> {"name", ABC_GETTER, false}
 bool parse_inner_key(const std::string& key, InnerKey& out);      // false: no inner key
 std::string const_literal(const std::string& text);               // "30" -> "n:30", "'a'" -> "s:a", "true" -> "b:true"
 int member_method(Abc& a, int cls, const std::string& member, std::string& error);   // method index, -1
@@ -401,12 +435,16 @@ bool remap_graphics(std::vector<SwfTag>& tags, uint32_t& next, std::vector<std::
 
 // the chain string of the runtime: "<class>.<method>;<b|w|r|a>|<mod>|<function>;..."
 std::string hook_chain(const std::string& cls, const std::string& method, const std::vector<HookSpec>& hooks);
+// the code of a hook, piece by piece
+void emit_u30(Bytes& code, uint32_t v);        // an operand of variable length
+void emit_getlocal(Bytes& code, uint32_t n);
+void emit_setlocal(Bytes& code, uint32_t n);
+void emit_hooks(Abc& a, Bytes& code, const std::string& chain);   // pushes uixl.Hooks, the chain and `this`
+void emit_call(Abc& a, Bytes& code, uint8_t op, const char* function, uint32_t args);   // of a public function
 void set_hook_stats(bool on);   // chains made from now on carry ";s": the runtime counts their calls
 void set_hook_debug(bool on);   // chains made from now on carry ";d": the runtime reports each call
 bool add_trampoline(Abc& a, const std::string& cls, const std::string& method, const std::string& chain,
                     std::string& error);
-// The .redswf with the hooks (in load order), the runtime and the code of each mod that has a hook here.
-// A hook that cannot be set is an error for that hook; the others still go in. false when nothing went in.
 // uixl.Access: public uixl$get$<key>(name):* and uixl$set$<key>(name, value) on the class, reading and
 // writing any member by name (private ones too) through MultinameL with the namespaces of the class's members.
 // key: the class name with "." and ":" as "_"
@@ -415,6 +453,8 @@ bool add_accessors(Abc& a, const std::string& cls, std::string& error);
 // !add: public function <method>(...rest):* that calls uixl.Hooks.added(chain, this, rest)
 bool add_method(Abc& a, const std::string& cls, const std::string& method, const std::string& chain, std::string& error);
 bool locked_package(const std::string& pkg);   // uixl, red, scaleform, flash, ... and their subpackages
+// The .redswf with the hooks (in load order), the runtime and the code of each mod that has a hook here.
+// A hook that cannot be set is an error for that hook; the others still go in. false when nothing went in.
 bool patch_ui_file(const Bytes& redswf, const std::vector<HookSpec>& hooks, const std::vector<ModCode>& mods,
                    Bytes& out, std::vector<std::string>& errors, std::vector<std::string>& notes);
 
@@ -465,6 +505,8 @@ bool loads_before(const std::string& a, const std::string& b, const ModSettings&
 bool order_undetermined(const std::vector<std::string>& shippers, const ModSettings& ms);
 // Mod folders in the order they apply: the winner last. The own output is left out.
 std::vector<std::string> mod_order(const std::string& mods_dir, const ModSettings& ms);
+// Moves each mod behind the mods it names (after: mod -> lower-case names). False when they contradict each other.
+bool order_after(std::vector<std::string>& order, const std::map<std::string, std::set<std::string>>& after);
 // size and time of the DLL or EXE this code runs in: a new build of UIXL changes the stamp
 std::string own_binary_stamp();
 std::string now_text();
@@ -472,10 +514,18 @@ std::string now_text();
 // ----- mods -----
 // mods.cpp: Mods\<mod>\uixl\*.yaml and the .swf of their $code
 
+inline const char* const HOOK_KINDS[] = {"before", "after", "wrap", "replace", "add", "set", "filter"};   // the YAML's tags
+
 struct ModFunction {
     bool is_static = false, is_public = false;
     int min = 0, max = 0;                  // number of arguments; max -1: any (rest or arguments)
 };
+// A mod says which runtime it needs with a name in its constants, RUNTIME_MARK + version ("uixl.Runtime3"), which no
+// code uses. UIXL versions that do not know the mark take it for a class of the runtime they do not have, so they refuse
+// the mod with "update UIXL" too. Up to RUNTIME_UNMARKED they know every runtime there was, and no mark is written.
+const char* const RUNTIME_MARK = "uixl.Runtime";
+const int RUNTIME_UNMARKED = 2;
+
 struct ModSwf {
     std::string mod, path;                 // path relative to the mod folder
     std::vector<std::string> classes;      // classes it defines ("mods.uixlexampleclock.Clock")
@@ -484,8 +534,9 @@ struct ModSwf {
     std::map<std::string, ModFunction> methods;   // every method of its classes, "class.name"
     std::vector<Bytes> abcs;               // its DoABC blocks
     std::vector<SwfTag> graphics;          // its definitions and symbols
+    int runtime = 0;                       // the runtime version it says it needs (RUNTIME_MARK), 0 = none given
     double fps = 0;                        // its frame rate
-    bool captures = false;                 // its code names uixl.TextEntry or calls uixl.Input.capture
+    bool captures = false;                 // it takes keys: names uixl.TextEntry, Focus or KeyHints, or calls uixl.Input.capture
 };
 struct ModHook {
     std::string swf;                       // file name ("hud") or "*"
@@ -498,6 +549,7 @@ struct ModSet {
     std::vector<ModSwf> code;              // each $code once
     std::vector<std::string> errors, report;
     std::vector<std::string> incompatible;   // "<mod>|<other mod>": $incompatible that hit, for the notice in the game
+    std::vector<std::string> outdated;       // mods that need a newer UIXL, for the same notice
 };
 bool read_mod_swf(const Bytes& data, ModSwf& out, std::string& error);
 // order (mod_order) and files (each mod's uixl folder, in that order): when they are known already
@@ -531,16 +583,19 @@ struct BuildResult {
     std::vector<std::string> watch;           // the mods' UIXL files the build read (YAML, code, graphics, textures)
 };
 BuildResult build(const BuildOptions& opt);
-// script.cpp: uixl.ws; incompatible: "<mod>|<other mod>" pairs the notice names
+// script.cpp: uixl.ws; incompatible: "<mod>|<other mod>" pairs the notice names;
+// outdated: mods that need a newer UIXL
 std::string uixl_script(const std::string& build_id, int errors, int conflicts,
-                        const std::vector<std::string>& incompatible = {});
+                        const std::vector<std::string>& incompatible = {},
+                        const std::vector<std::string>& outdated = {});
 
 // ----- author -----
 // author.cpp: tools for mod authors
 
 // the .as files below source -> out_swf (one DoABC block), with FFDec; UIXL's runtime is known but left out
-bool compile_mod(const std::string& source, const std::string& ffdec, const std::string& out_swf, std::string& error,
-                 std::string& ffdec_output);
+// runtime: the version of UIXL's runtime the mod needs; 0 = work it out (the result is written back)
+bool compile_mod(const std::string& source, const std::string& ffdec, const std::string& out_swf, int& runtime,
+                 std::string& error, std::string& ffdec_output);
 struct NewHook {
     std::string out, mod;            // the mod folder, its name
     std::string file, cls, method;   // "hud", "red.game.witcher3.hud.Hud", "configUI"

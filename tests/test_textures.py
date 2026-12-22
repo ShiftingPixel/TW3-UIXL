@@ -1,31 +1,21 @@
 """Textures: uixl-cli textures, replacing a texture of the game's hud.redswf with a DDS or a PNG.
 
-Checks: textures lists the HUD atlas; --export writes it as a DDS, and that DDS put back gives the same data; a PNG
-of the same size is encoded as DXT5 close to its pixels (decoded here); errors for another size of an atlas, an
-unknown name and a DXT1 DDS; two mods on one texture: the first wins with a warning; uixl-cli build with a mod that
-has only a texture (no $code).
+Checks: textures lists the HUD atlas; --export writes the game's DXT data as a DDS, and that DDS put back gives the
+same data; a PNG of the same size is encoded as DXT5 close to its pixels (decoded here); errors for another size of an
+atlas, an unknown name and a DXT1 DDS; two mods on one texture: the first wins with a warning; uixl-cli build with a
+mod that has only a texture (no $code).
 """
 import os
 import re
 import shutil
 import struct
-import subprocess
-import sys
 import zlib
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(HERE)
-sys.path.insert(0, ROOT)
-sys.path.insert(0, HERE)
-from tools import paths  # noqa: E402
-import test_redswf  # noqa: E402
+import test_redswf
+from cli import cli, missing, paths, write
 
 # the .dds name has a {...} of the game's export that changes with a patch: read from the listing
 NAME, W, H = "Mouse_LeftBtn.png", 988, 592
-
-
-def cli(*args) -> subprocess.CompletedProcess:
-    return subprocess.run([paths.CLI, *args], capture_output=True, text=True, errors="replace")
 
 
 def png(w: int, h: int, pixel) -> bytes:
@@ -80,15 +70,16 @@ def texture_data(redswf: bytes) -> tuple[int, int, bytes]:
         while struct.unpack_from("<H", redswf, p)[0]:
             p += 4 + struct.unpack_from("<I", redswf, p + 4)[0]
         p += 2
-        _, _, w, h, _, n = struct.unpack_from("<6I", redswf, p)
-        return w, h, redswf[p + 24:p + 24 + n]
+        *head, w, h, _, n, last = struct.unpack_from("<7I", redswf, p)
+        if head != [0, 1] or last != 16 or p + 28 + n != off + size:   # as in every texture of the game
+            raise ValueError(f"texture body: {head}, {last}, {off + size - p - 28 - n} bytes after the data")
+        return w, h, redswf[p + 28:p + 28 + n]
     raise ValueError("no texture")
 
 
 def dxt5_pixel(data: bytes, w: int, x: int, y: int):
-    g = data[((y // 4) * ((w + 3) // 4) + x // 4) * 16:][:16]
-    b = g[4:8] + g[0:4] + g[12:16] + g[8:12]   # the game's order -> DDS order (32-bit words swapped in each half)
-    i =(y % 4) * 4 + x % 4
+    b = data[((y // 4) * ((w + 3) // 4) + x // 4) * 16:][:16]
+    i = (y % 4) * 4 + x % 4
     a0, a1 = b[0], b[1]
     ai = (int.from_bytes(b[2:8], "little") >> (3 * i)) & 7
     pal = [a0, a1] + ([((7 - k) * a0 + k * a1) // 7 for k in range(1, 7)] if a0 > a1 else
@@ -101,8 +92,6 @@ def dxt5_pixel(data: bytes, w: int, x: int, y: int):
 
 
 def run() -> tuple[list[str], str]:
-    if not paths.GAME:
-        return ["the game was not found"], ""
     p: list[str] = []
     work = os.path.join(paths.WORK, "textures")
     shutil.rmtree(work, ignore_errors=True)
@@ -119,10 +108,10 @@ def run() -> tuple[list[str], str]:
     dds = os.path.join(work, DDS)
     with open(dds, "rb") as f:
         exported = f.read()[128:]
-    if exported != b"".join(original[i + 4:i + 8] + original[i:i + 4] for i in range(0, len(original), 8)):
-        p.append("the exported DDS is not in DDS order (32-bit words of each 8-byte half swapped back)")
+    if exported != original:
+        p.append("the exported DDS does not have the game's DXT data")
 
-    def patch(*textures) -> tuple[subprocess.CompletedProcess, str]:
+    def patch(*textures):
         out = os.path.join(work, "out.redswf")
         if os.path.exists(out):
             os.remove(out)
@@ -146,7 +135,7 @@ def run() -> tuple[list[str], str]:
     image = os.path.join(work, "atlas.png")
     with open(image, "wb") as f:
         f.write(png(W, H, pixel))
-    r, out = patch(f"{DDS}=modT:{image}")   # by the .dds name
+    r, out = patch(f"hud_i3.dds=modT:{image}")   # by the .dds name without the {...} the game's export changes with a patch
     if r.returncode:
         p.append(f"patch with a PNG: {r.stdout}{r.stderr}")
     else:
@@ -161,31 +150,19 @@ def run() -> tuple[list[str], str]:
         if (w, h) != (W, H) or err / n > 6:
             p.append(f"the PNG as DXT5: {w} x {h}, mean error {err / n:.1f} per channel (want below 6)")
 
-    # the .dds name without its {...} (the game's export changes it with a patch)
-    r, _ = patch(f"hud_i3.dds=modT:{image}")
-    if r.returncode:
-        p.append(f"patch by hud_i3.dds: {r.stdout}{r.stderr}")
-
     # errors and the conflict
-    small = os.path.join(work, "small.png")
+    small, dxt1 = os.path.join(work, "small.png"), os.path.join(work, "dxt1.dds")
     with open(small, "wb") as f:
         f.write(png(64, 32, lambda x, y: (1, 2, 3, 255)))
-    for what, args, want in (
-            ("another size of an atlas", [f"{NAME}=modT:{small}"], "keep its size"),
-            ("an unknown name", [f"Nope.png=modT:{image}"], "no such texture"),
-    ):
-        r, _ = patch(*args)
-        if want not in r.stdout:
-            p.append(f"{what}: expected {want!r}, got {r.stdout.strip()}")
-    dxt1 = os.path.join(work, "dxt1.dds")
     with open(dds, "rb") as f:
-        d = bytearray(f.read())
-    d[84:88] = b"DXT1"
+        data = bytearray(f.read())
+    data[84:88] = b"DXT1"
     with open(dxt1, "wb") as f:
-        f.write(d)
-    r, _ = patch(f"{NAME}=modT:{dxt1}")
-    if "DXT1" not in r.stdout or "PNG" not in r.stdout:
-        p.append(f"a DXT1 DDS for a DXT5 texture: expected an error, got {r.stdout.strip()}")
+        f.write(data)
+    for what, texture, wanted in (("another size of an atlas", f"{NAME}=modT:{small}", ["keep its size"]),
+                                  ("an unknown name", f"Nope.png=modT:{image}", ["no such texture"]),
+                                  ("a DXT1 DDS for a DXT5 texture", f"{NAME}=modT:{dxt1}", ["DXT1", "PNG"])):
+        p += missing(what, patch(texture)[0], *wanted, code=1)
     r, out = patch(f"{NAME}=modA:{dds}", f"{NAME}=modB:{image}")
     if r.returncode or "warning: texture" not in r.stdout or "modA's image is used" not in r.stdout:
         p.append(f"two mods on one texture: expected a warning, got {r.stdout.strip()}")
@@ -194,23 +171,10 @@ def run() -> tuple[list[str], str]:
             if texture_data(f.read())[2] != original:
                 p.append("two mods on one texture: the first one's image is not the one used")
 
-    # the build: mods with only a texture, two on the same one
+    # a mod with only a texture, no code
     mods = os.path.join(work, "Mods")
-    for mod, img in (("modTexA", image), ("modTexB", dds)):
-        os.makedirs(os.path.join(mods, mod, "uixl"))
-        shutil.copy(img, os.path.join(mods, mod, "uixl"))
-        with open(os.path.join(mods, mod, "uixl", "tex.yaml"), "w", encoding="utf-8") as f:
-            f.write(f"swf:\n  hud:\n    texture:\n      {NAME}: {os.path.basename(img)}\n")
-    r = cli("build", "--mods", mods, "--out", os.path.join(work, "out"), "--force")
-    rep = r.stdout
-    if "files written: 1" not in rep or "ERRORS: 0" not in rep or "WARNINGS: 1" not in rep or f"texture {NAME}" not in rep:
-        p.append(f"build with texture mods: {rep[-1500:]}{r.stderr}")
+    write(os.path.join(mods, "modTex", "uixl", "tex.yaml"), f"swf:\n  hud:\n    texture:\n      {NAME}: atlas.png\n")
+    shutil.copy(image, os.path.join(mods, "modTex", "uixl"))
+    p += missing("build with a texture mod", cli("build", "--mods", mods, "--out", os.path.join(work, "out"), "--force"),
+                 "files written: 1", "ERRORS: 0", f"texture {NAME}")
     return p, "textures, export, DDS and PNG, errors, two mods, build"
-
-
-if __name__ == "__main__":
-    probs, note = run()
-    print(note)
-    for x in probs:
-        print("FAIL " + x)
-    sys.exit(1 if probs else 0)

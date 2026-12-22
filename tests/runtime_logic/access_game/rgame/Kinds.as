@@ -1,7 +1,7 @@
 package rgame
 {
 	/**
-	 * Phase 16: a getter, a setter, a static method and a constructor with branches, a switch, a try/catch and two
+	 * A getter, a setter, a static method and a constructor with branches, a switch, a try/catch and two
 	 * returns, so UIXL's code before each returnvoid moves branch offsets and the exception table.
 	 */
 	public class Kinds

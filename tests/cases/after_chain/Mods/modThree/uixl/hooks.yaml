@@ -1,0 +1,6 @@
+$after: [modOne]
+swf:
+  hud:
+    class:
+      red.game.witcher3.hud.Hud:
+        configUI const 1: !set 3

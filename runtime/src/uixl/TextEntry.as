@@ -2,9 +2,10 @@ package uixl
 {
 	import flash.display.DisplayObject;
 	import flash.display.DisplayObjectContainer;
-	import flash.display.Shape;
+	import flash.display.Sprite;
 	import flash.events.Event;
 	import flash.events.MouseEvent;
+	import flash.geom.Point;
 	import flash.geom.Rectangle;
 	import flash.text.TextField;
 	import flash.text.TextFormat;
@@ -19,8 +20,9 @@ package uixl
 	 *   }});
 	 *
 	 * field keeps its look (font, size, colour, place); it has to be on the stage and have one line. Meanwhile nothing
-	 * else gets keys (Input.capture). Enter, A or a click elsewhere (outside the uixl.Control the field is in) takes the text, Escape or B gives it up and puts the
-	 * old text back. One entry runs at a time: another start takes the text of the one before.
+	 * else gets keys (Input.capture). Enter, A or a click elsewhere (outside the uixl.Control the field is in) takes the
+	 * text, Escape or B gives it up and puts the old text back. One entry runs at a time: another start takes the text of
+	 * the one before.
 	 *
 	 * options, all optional:
 	 *   text      the text to begin with (default: the field's)
@@ -29,10 +31,18 @@ package uixl
 	 *   title     the heading of the on-screen keyboard
 	 *   onChange  function(text:String), after every change
 	 *   onDone    function(text:String, ok:Boolean), once; text is the old one when it was given up
+	 *   onKey     function(i:Object), a press the entry does not use itself, as Input.read gives it: gamepad buttons, with nav
+	 *             also set for the D-pad, and the keyboard's up and down, unless an input method needs them. For example to
+	 *             end the entry with "down" (TextEntry.current.end)
 	 *   color     of the caret (default: the text's); selection: of the selection's background
+	 *   list      the look of an input method's list: {fill, fillAlpha, line, text, digit, mark}, colours and an alpha
 	 *
-	 * Limits: menus only (the HUD has no script that keeps the game from acting on the keys), and no input methods with
-	 * a window of their own (Chinese, Japanese, Korean).
+	 * X (Square) on the gamepad deletes the character before the caret, held down more and more quickly.
+	 *
+	 * Chinese, Japanese and Korean input methods work too: the unfinished word is shown underlined and is not in text yet,
+	 * and their choices are listed at the field, to choose by key or click.
+	 *
+	 * Limits: menus only (the HUD has no script that keeps the game from acting on the keys).
 	 */
 	public class TextEntry
 	{
@@ -43,9 +53,18 @@ package uixl
 		private static const KEY:int = 0xE000;
 		private static const SHIFT:int = 0x100;
 		private static const CTRL:int = 0x200;
+		// the state of an input method, behind the keys: IME caret IME_WORD word, then for the choices a IME_CHOICE before each
+		private static const IME:String = "\uF000";
+		private static const IME_WORD:String = "\uF001";
+		private static const IME_CHOICE:String = "\uF002";
 		private static const BLINK_MS:int = 530;
 		private static const NO_KEYBOARD_MS:int = 1000;    // not open by then, or an empty answer earlier: there is no on-screen keyboard
 		private static const RELEASE_MS:int = 200;
+		private static const SELECTION:uint = 0x4A6A8A;
+		private static const ERASE_DELAY:int = 400;        // X held down: ms until the second character,
+		private static const ERASE_GAP:Number = 120;       // from there to the third,
+		private static const ERASE_FASTER:Number = 0.85;   // each gap compared to the one before,
+		private static const ERASE_GAP_MIN:Number = 25;    // down to this
 
 		public var field:TextField;
 		/** the text as it is now */
@@ -61,7 +80,10 @@ package uixl
 		private var max:int;
 		private var format:TextFormat;
 		private var first:int = 0;             // the first character shown, when the text is wider than the field
-		private var marks:Shape = new Shape(); // caret and selection
+		private var marks:Sprite = new Sprite(); // caret and selection, and the place of the input method's list
+		private var unfinished:String = "";    // the input method's unfinished word, shown at the caret
+		private var wordCaret:int = 0;
+		private var choices:ImeChoices;
 		private var blinkAt:int;
 		private var caretShown:Boolean;
 		private var root:DisplayObjectContainer;
@@ -73,6 +95,9 @@ package uixl
 		private var stopCapture:Function;
 		private var stage:Object;
 		private var ended:Boolean;
+		private var eraseGap:Number = 0;       // X is held down: ms to the next character; 0: it is not
+		private var eraseAt:Number;
+		private var dpad:String;               // held down: its arrow key follows, which is the same press
 		private var mouse:Boolean;             // from the first frame on: not the click that started the entry
 
 		/** starts typing into field; null when it is not on the stage. A field that is being typed into just goes on */
@@ -133,7 +158,11 @@ package uixl
 		private function finish(ok:Boolean, gone:Boolean):void
 		{
 			if (ended) return;
+			if (ok && unfinished != "") takeWord();
+			if (ended) return;                 // by what onChange did
 			ended = true;
+			unfinished = "";
+			if (choices) choices.remove();
 			if (current == this) current = null;
 			if (stopTicker != null) stopTicker();
 			field.removeEventListener(Event.REMOVED_FROM_STAGE, onRemoved);
@@ -268,6 +297,67 @@ package uixl
 
 		// ----- where the keys come from -----
 
+		// what UIXL.dll has read: keys and characters, and behind them what the input method shows, when that changed
+		private function typed(s:String):void
+		{
+			var at:int = s.indexOf(IME);
+			var keys:String = at < 0 ? s : s.substring(0, at);
+			if (at >= 0) unfinished = "";      // it belongs behind the keys
+			if (keys != "") type(keys);
+			if (at < 0 || ended) return;
+			var parts:Array = s.substring(at + 1).split(IME_CHOICE);
+			var begin:Array = String(parts[0]).split(IME_WORD);
+			if (begin[1] != "" && caret != anchor)
+			{
+				remove();                      // as every key does with the selection
+				tellChange();
+				if (ended) return;
+			}
+			var begins:Boolean = unfinished == "";
+			unfinished = begin[1];
+			// Korean has no caret in the word: 0
+			wordCaret = int(begin[0]) > 0 ? int(begin[0]) : unfinished.length;
+			show();
+			if (begins) place();
+			if (parts.length > 2 && unfinished != "")
+			{
+				if (!choices) choices = new ImeChoices(top(), marks, field, format, look(), function(i:int):void { typed(ask("choose " + i)); });
+				choices.show(parts.slice(2), int(parts[1]), x(caret));
+			}
+			else if (choices) choices.hide();
+		}
+
+		// the field's movie: the stage can hold others, and the mouse of the menu reaches only what lies in its own
+		private function top():DisplayObjectContainer
+		{
+			var d:DisplayObjectContainer = field.parent;
+			while (d.parent && d.parent != stage) d = d.parent;
+			return d;
+		}
+
+		private function look():Object
+		{
+			var o:Object = {};
+			if (options.selection != null) o.mark = uint(options.selection);
+			for (var k:String in options.list) o[k] = options.list[k];
+			return o;
+		}
+
+		// tells UIXL.dll where the word is, for input methods that draw a window of their own
+		private function place():void
+		{
+			var top:Point = field.localToGlobal(new Point(x(caret), 0));
+			var bottom:Point = field.localToGlobal(new Point(x(caret), field.height / field.scaleY));
+			ask("at " + int(top.x / stage.stageWidth * 10000) + " " + int(top.y / stage.stageHeight * 10000) + " " + int(bottom.y / stage.stageHeight * 10000));
+		}
+
+		// the unfinished word as it is, for example when the player clicks elsewhere
+		private function takeWord():void
+		{
+			typed(ask("take"));
+			unfinished = "";
+		}
+
 		// a command to UIXL.dll or the on-screen keyboard; the script writes the answer before the event returns
 		private function ask(command:String):String
 		{
@@ -279,19 +369,29 @@ package uixl
 		private function frame(begins:Boolean):void
 		{
 			if (!begins) mouse = true;
+			if (eraseGap > 0 && getTimer() >= eraseAt)
+			{
+				eraseAt = getTimer() + eraseGap;
+				eraseGap = Math.max(ERASE_GAP_MIN, eraseGap * ERASE_FASTER);
+				erase();
+				if (ended) return;
+			}
 			if (answer && !begins)
 			{
-				var typed:String = windows ? ask("read") : "";
-				if (typed != "")
+				var s:String = windows ? ask("read") : "";
+				if (s != "")
 				{
 					dropKeyboard();            // the player types on the real one
-					type(typed);
+					typed(s);
 				}
 				else if (padAskedAt >= 0) keyboard();
 				if (ended) return;
 			}
 			var on:Boolean = int((getTimer() - blinkAt) / BLINK_MS) % 2 == 0;
-			if (on != caretShown) mark(on);
+			if (on != caretShown || marks.x != field.x || marks.y != field.y) mark(on);
+			// hidden with the field, the list too (they share its parent, which hides both by itself)
+			if (marks.visible != field.visible) marks.visible = field.visible;
+			if (marks.alpha != field.alpha) marks.alpha = field.alpha;
 		}
 
 		private function dropKeyboard():void
@@ -332,11 +432,33 @@ package uixl
 		{
 			var i:Object = Input.read(e);
 			Input.consume(e);
+			var x:Boolean = i.navCode == "gamepad_X";
+			if (x && i.up) eraseGap = 0;
 			if (ended || (padAskedAt >= 0 && keyboardOpen)) return;
 			if (i.pad)
 			{
-				if (i.down && i.nav == Input.PRESS) end(true);
-				else if (i.down && i.nav == Input.BACK) end(false);
+				if (i.navCode && i.navCode.indexOf("dpad_") == 0)
+				{
+					i.nav = i.navCode.substr(5);
+					dpad = i.up ? null : i.nav;
+				}
+				if (!i.down) return;
+				if (i.nav == Input.PRESS) end(true);
+				else if (i.nav == Input.BACK) end(false);
+				else if (x)
+				{
+					eraseGap = ERASE_GAP;
+					eraseAt = getTimer() + ERASE_DELAY;
+					erase();
+				}
+				else tellKey(i);
+				return;
+			}
+			if (i.nav == Input.UP || i.nav == Input.DOWN)
+			{
+				if (!i.down || i.nav == dpad) return;
+				if (windows) typed(ask("read"));   // what was typed before this key
+				if (!ended && unfinished == "") tellKey(i);
 				return;
 			}
 			if (windows || (!i.down && !i.repeat)) return;
@@ -345,9 +467,24 @@ package uixl
 			if (c != null) type(c);
 		}
 
+		// without the selection: an entry begins with all selected, and one press would delete everything
+		private function erase():void
+		{
+			if (unfinished != "") return;     // the input method's word is not in text yet
+			anchor = caret;
+			type(String.fromCharCode(KEY + 8));
+		}
+
+		private function tellKey(i:Object):void
+		{
+			var fn:Function = options.onKey;
+			if (fn == null) return;
+			try { fn(i); } catch (e:*) { Log.report("TextEntry: onKey failed: " + String(e), field); }
+		}
+
 		private function onMouse(e:MouseEvent):void
 		{
-			if (!mouse) return;
+			if (!mouse || (choices && choices.has(e.target as DisplayObject))) return;
 			var c:DisplayObject = Control.around(field);
 			if (!(c && Control.around(e.target as DisplayObject) == c)
 				&& (field.mouseX < 0 || field.mouseY < 0 || field.mouseX > field.width / field.scaleX || field.mouseY > field.height / field.scaleY))
@@ -355,6 +492,8 @@ package uixl
 				end(true);
 				return;
 			}
+			if (unfinished != "") takeWord();
+			if (ended) return;
 			var i:int = first;
 			while (i < text.length && (x(i) + x(i + 1)) / 2 < field.mouseX) i++;
 			move(i, false);
@@ -390,20 +529,22 @@ package uixl
 		private function show():void
 		{
 			var w:Number = field.width / field.scaleX - 4;
-			if (caret < first) first = caret;
-			write(text.substring(first));
-			while (first < caret && field.textWidth > w && x(caret) > w)
+			var line:String = text.substring(0, caret) + unfinished + text.substring(caret);
+			var at:int = unfinished != "" ? caret + wordCaret : caret;
+			if (at < first) first = at;
+			write(line.substring(first));
+			while (first < at && field.textWidth > w && x(at) > w)
 			{
 				first++;
-				write(text.substring(first));
+				write(line.substring(first));
 			}
 			while (first > 0)
 			{
 				first--;
-				write(text.substring(first));
+				write(line.substring(first));
 				if (field.textWidth <= w) continue;
 				first++;
-				write(text.substring(first));
+				write(line.substring(first));
 				break;
 			}
 			blinkAt = getTimer();
@@ -422,16 +563,24 @@ package uixl
 			{
 				var a:Number = x(Math.max(first, Math.min(caret, anchor)));
 				var b:Number = Math.min(x(Math.max(caret, anchor)), field.width / field.scaleX);
-				marks.graphics.beginFill(options.selection != null ? uint(options.selection) : 0x4A6A8A, 0.8);
+				marks.graphics.beginFill(options.selection != null ? uint(options.selection) : SELECTION, 0.8);
 				marks.graphics.drawRect(a, 2, b - a, high);
 				marks.graphics.endFill();
 			}
-			if (!on) return;
 			var color:uint = 0xFFFFFF;
 			if (options.color != null) color = uint(options.color);
 			else if (format.color != null) color = uint(format.color);
+			if (unfinished != "")
+			{
+				var left:Number = x(Math.max(first, caret));
+				var right:Number = Math.min(x(caret + unfinished.length), field.width / field.scaleX);
+				marks.graphics.beginFill(color);
+				marks.graphics.drawRect(left, 2 + high, right - left, px.uy(px.lineY(1)));
+				marks.graphics.endFill();
+			}
+			if (!on) return;
 			marks.graphics.beginFill(color);
-			marks.graphics.drawRect(px.ux(Math.round(x(caret) * px.kx)), 2, px.ux(px.lineX(1)), high);
+			marks.graphics.drawRect(px.ux(Math.round(x(unfinished != "" ? caret + wordCaret : caret) * px.kx)), 2, px.ux(px.lineX(1)), high);
 			marks.graphics.endFill();
 		}
 	}

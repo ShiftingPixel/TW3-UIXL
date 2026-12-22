@@ -12,6 +12,9 @@
 //     answers with the position of the runtime's child "uixlScreen".
 //   - uixl.TextEntry: OnUixlText passes commands to UIXL.dll (native UIXL_Typing) and answers into the runtime's text
 //     field "uixlText"; OnUixlKeyboard opens the game's on-screen keyboard.
+//   - uixl.KeyHints: OnUixlKeyHint for each hint, then OnUixlKeyHints shows them in the frame's bar, instead of the
+//     menu's own or with them. The bar sends OnInputHandled for every hint whose key is pressed: the menus ignore it
+//     for a mod's hints.
 //   - A few seconds after a save is loaded, a notification names the errors and conflicts of the last build, once
 //     per build (the build id is kept in the save).
 // The native is registered by UIXL.dll: without the DLL this script does not compile, so removing UIXL means
@@ -23,9 +26,8 @@ namespace uixl {
 
 namespace {
 
-// a WitcherScript string literal. The script compiler takes a backslash as it is (game test: "\\" showed as two in
-// the notice), so nothing is escaped: a quote becomes ' and a line break a space, the only characters that would
-// end or break the literal
+// a WitcherScript string literal. The script compiler takes a backslash as it is, so nothing is escaped: a quote
+// becomes ' and a line break a space, the only characters that would end or break the literal
 std::string ws_string(const std::string& s) {
     std::string o = "\"";
     for (char c : s) o += c == '"' ? '\'' : (c == '\n' || c == '\r') ? ' ' : c;
@@ -35,17 +37,24 @@ std::string ws_string(const std::string& s) {
 }  // namespace
 
 std::string uixl_script(const std::string& build_id, int errors, int conflicts,
-                        const std::vector<std::string>& incompatible) {
+                        const std::vector<std::string>& incompatible, const std::vector<std::string>& outdated) {
     std::string en;   // in English for every game language, as all of UIXL's messages
+    // mods made for a newer UIXL: the player only has to update
+    if (!outdated.empty()) {
+        std::string mods;
+        for (size_t i = 0; i < outdated.size() && i < 3; i++) mods += (i ? ", " : "") + outdated[i];
+        if (outdated.size() > 3) mods += " and " + std::to_string(outdated.size() - 3) + " more";
+        en += "UIXL is too old for " + mods + ". Please update UIXL. ";
+    }
     // mods that say they do not work with another installed mod: named first, so a player sees what to remove
     for (size_t i = 0; i < incompatible.size() && i < 3; i++) {
         size_t bar = incompatible[i].find('|');
         std::string mod = incompatible[i].substr(0, bar), other = incompatible[i].substr(bar + 1);
-        en += "UIXL: " + mod + " does not work with " + other + " and is left out; remove or disable one of them. ";
+        en += "UIXL: " + mod + " does not work with " + other + " and is left out. Remove or disable one of them. ";
     }
     if (errors || conflicts) {
         en += "UIXL: " + std::to_string(errors) + " error(s), " + std::to_string(conflicts) +
-             " conflict(s) in the last build; those hooks are left out. Mods\\" OUTPUT_MOD "\\uixl_report.txt, "
+             " conflict(s) in the last build. Those hooks are left out. Mods\\" OUTPUT_MOD "\\uixl_report.txt, "
              "TW3SE console: /uixl report";
     }
     std::string s;
@@ -212,7 +221,7 @@ timer function UixlPendingMessage(dt : float, id : int)
 
 // ----- text entry (uixl.Input.capture) -----
 // The frame of a menu (panel_common) gets every key through an InputDelegate of its own and passes the actions of its
-// input hints here: Space typed into a name would equip the selected item (game test). While a capture runs they do
+// input hints here: Space typed into a name would equip the selected item. While a capture runs they do
 // nothing. The count is dropped when the menu that captured, or the frame, closes.
 
 @addField(CR4Game)
@@ -249,16 +258,20 @@ event OnUixlCapture(on : bool)
 	}
 	theGame.UixlSetCaptures(n, this);
 	SetMenuNavigationEnabled(n == 0);
-	UixlCaptureFrame(n > 0);
+	UixlTellFrame();
 	return true;
 }
 
-// the glossary's menus are in a second frame; uixl.Input.frame put the field there and consumes the keys meanwhile
+// the glossary's menus are in a second frame; uixl.Input.frame put the field there and consumes
+// the keys it names: "1" for all, or the codes of the hints
 @addMethod(CR4MenuBase)
-function UixlCaptureFrame(on : bool)
+function UixlTellFrame()
 {
 	var frame : CR4GlossaryMainMenu;
 	var field : CScriptedFlashTextField;
+	var common : CR4CommonMenu;
+	var keys : string;
+	var i : int;
 
 	frame = (CR4GlossaryMainMenu)GetParentMenu();
 	if (!frame)
@@ -270,14 +283,19 @@ function UixlCaptureFrame(on : bool)
 	{
 		return;
 	}
-	if (on)
+	common = GetCommonMenu();
+	if (UIXL_Capturing())
 	{
-		field.SetText("1");
+		keys = "1";
 	}
-	else
+	else if (common && common.uixlHintsMenu == this)
 	{
-		field.SetText("");
+		for (i = 0; i < common.uixlHints.Size(); i += 1)
+		{
+			keys += " " + common.uixlHints[i].Gamepad_NavCode + " " + common.uixlHints[i].Keyboard_KeyCode + " ";
+		}
 	}
+	field.SetText(keys);
 }
 
 // uixl.TextEntry: commands to UIXL.dll, which reads the keyboard, and to the game's on-screen keyboard. The answer goes
@@ -385,16 +403,188 @@ state Opened in UixlKeyboard
 	}
 }
 
+// ----- button hints (uixl.KeyHints) -----
+
+@addField(CR4CommonMenu)
+var uixlHints : array<SKeyBinding>;
+
+@addField(CR4CommonMenu)
+var uixlNextHints : array<SKeyBinding>;
+
+@addField(CR4CommonMenu)
+var uixlHintsAdd : bool;
+
+@addField(CR4CommonMenu)
+var uixlHintsMenu : CR4MenuBase;
+
+// One hint of the next set; padCode or keyCode may be missing ("" and 0). Without a label it only takes the key from the
+// menu. holdMs > 0: a key to hold, shown as the game's OnAppendGFxButton does it: its word for holding before the label,
+// and the duration, in which the circle around the button fills
+@addMethod(CR4MenuBase)
+event OnUixlKeyHint(padCode : string, keyCode : int, label : string, holdMs : int)
+{
+	var common : CR4CommonMenu;
+	var binding : SKeyBinding;
+
+	common = GetCommonMenu();
+	if (common)
+	{
+		binding.Gamepad_NavCode = padCode;
+		binding.Keyboard_KeyCode = keyCode;
+		binding.LocalizationKey = label;
+		binding.IsLocalized = true;
+		if (label != "" && holdMs > 0)
+		{
+			binding.LocalizationKey = GetHoldLabel() + " " + label;
+			binding.IsHold = true;
+			binding.HoldDuration = holdMs / 1000.0;
+		}
+		common.uixlNextHints.PushBack(binding);
+	}
+	return true;
+}
+
+// the set is complete (add: the menu's hints stay); an empty one gives the menu its own hints back
+@addMethod(CR4MenuBase)
+event OnUixlKeyHints(add : bool)
+{
+	var common : CR4CommonMenu;
+
+	common = GetCommonMenu();
+	if (common)
+	{
+		common.UixlShowHints(this, add);
+	}
+	return true;
+}
+
+@addMethod(CR4CommonMenu)
+function UixlShowHints(menu : CR4MenuBase, add : bool)
+{
+	uixlHintsAdd = add;
+	uixlHints = uixlNextHints;
+	uixlNextHints.Clear();
+	uixlHintsMenu = menu;
+	UpdateInputFeedback();
+	if (menu)
+	{
+		menu.UixlTellFrame();
+	}
+}
+
+@wrapMethod(CR4CommonMenu)
+function UpdateInputFeedback() : void
+{
+	var list : CScriptedFlashArray;
+	var shown : array<SKeyBinding>;
+	var i : int;
+
+	if (uixlHints.Size() == 0)
+	{
+		wrappedMethod();
+		return;
+	}
+	list = m_flashValueStorage.CreateTempFlashArray();
+	if (uixlHintsAdd)
+	{
+		GatherBindersArray(list, UixlMenusOwn(m_contextBindings), 2, true);
+		GatherBindersArray(list, UixlMenusOwn(m_GFxBindings), 1);
+		GatherBindersArray(list, UixlMenusOwn(m_defaultBindings), 0);
+	}
+	for (i = 0; i < uixlHints.Size(); i += 1)
+	{
+		if (uixlHints[i].LocalizationKey != "")
+		{
+			shown.PushBack(uixlHints[i]);
+		}
+	}
+	GatherBindersArray(list, shown);
+	m_flashValueStorage.SetFlashArray("common.input.feedback.setup", list);
+}
+
+// The menu's hints without the keys of the mods. The menus tell their actions apart by the gamepad button alone, so with
+// the same button the hint is gone (UixlHasHint); with only the same key it stays for the gamepad.
+@addMethod(CR4CommonMenu)
+function UixlMenusOwn(bindings : array<SKeyBinding>) : array<SKeyBinding>
+{
+	var own : array<SKeyBinding>;
+	var binding : SKeyBinding;
+	var i : int;
+
+	for (i = 0; i < bindings.Size(); i += 1)
+	{
+		binding = bindings[i];
+		if (binding.Gamepad_NavCode != "" && UixlHasHint(binding.Gamepad_NavCode, 0))
+		{
+			continue;
+		}
+		if (UixlHasHint("", binding.Keyboard_KeyCode))
+		{
+			binding.Keyboard_KeyCode = 0;
+		}
+		own.PushBack(binding);
+	}
+	return own;
+}
+
+function UIXL_ModsHint(navCode : string, keyCode : int) : bool
+{
+	var common : CR4CommonMenu;
+
+	common = theGame.GetGuiManager().GetCommonMenu();
+	return common && common.UixlHasHint(navCode, keyCode);
+}
+
+// Whether a key belongs to a mod's hint: every key does when they replace the menu's. The key code counts only without a
+// gamepad button
+@addMethod(CR4CommonMenu)
+function UixlHasHint(navCode : string, keyCode : int) : bool
+{
+	var i : int;
+
+	if (!uixlHintsAdd)
+	{
+		return uixlHints.Size() > 0;
+	}
+	for (i = 0; i < uixlHints.Size(); i += 1)
+	{
+		if ((navCode != "" && uixlHints[i].Gamepad_NavCode == navCode)
+			|| (navCode == "" && keyCode > 0 && uixlHints[i].Keyboard_KeyCode == keyCode))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+// a menu that closes takes its hints along
+@addMethod(CR4MenuBase)
+function UixlHintsClosed()
+{
+	var common : CR4CommonMenu;
+
+	common = GetCommonMenu();
+	if (common && common != this && common.uixlHintsMenu == this)
+	{
+		common.uixlNextHints.Clear();
+		common.UixlShowHints(NULL, false);
+		UixlTellFrame();
+	}
+}
+
 @addMethod(CR4MenuBase)
 function UixlCaptureClosed(always : bool)
 {
+	var captured : CR4MenuBase;
+
 	if (theGame.uixlCaptures > 0 && (always || theGame.uixlCaptureMenu == this))
 	{
-		if (theGame.uixlCaptureMenu)
-		{
-			theGame.uixlCaptureMenu.UixlCaptureFrame(false);
-		}
+		captured = theGame.uixlCaptureMenu;
 		theGame.UixlSetCaptures(0, NULL);
+		if (captured)
+		{
+			captured.UixlTellFrame();
+		}
 		SetMenuNavigationEnabled(true);
 	}
 }
@@ -403,6 +593,7 @@ function UixlCaptureClosed(always : bool)
 function OnClosingMenu()
 {
 	UixlCaptureClosed(false);
+	UixlHintsClosed();
 	return wrappedMethod();
 }
 
@@ -413,10 +604,18 @@ function OnClosingMenu()
 	return wrappedMethod();
 }
 
+// a popup's button hints have replaced those of the menu below, and only some of the game's popups bring them back
 @wrapMethod(CR4MenuPopup)
 function OnClosingMenu()
 {
+	var below : CR4MenuBase;
+
 	UixlCaptureClosed(false);
+	below = GetParentMenu();
+	if (below && below != GetCommonMenu())
+	{
+		below.OnUpdateGFxButtonsList();
+	}
 	return wrappedMethod();
 }
 
@@ -433,7 +632,7 @@ function OnHotkeyTriggered(keyCode : EInputKey)
 @wrapMethod(CR4CommonMenu)
 function OnInputHandled(NavCode : string, KeyCode : int, ActionId : int)
 {
-	if (UIXL_Capturing())
+	if (UIXL_Capturing() || UIXL_ModsHint(NavCode, KeyCode))
 	{
 		return false;
 	}
@@ -443,14 +642,13 @@ function OnInputHandled(NavCode : string, KeyCode : int, ActionId : int)
 @wrapMethod(CR4InventoryMenu)
 function OnInputHandled(NavCode : string, KeyCode : int, ActionId : int)
 {
-	if (UIXL_Capturing())
+	if (UIXL_Capturing() || UIXL_ModsHint(NavCode, KeyCode))
 	{
 		return false;
 	}
 	return wrappedMethod(NavCode, KeyCode, ActionId);
 }
 
-// not tested in the game
 @wrapMethod(CR4MenuPopup)
 function OnInputHandled(NavCode : string, KeyCode : int, ActionId : int)
 {

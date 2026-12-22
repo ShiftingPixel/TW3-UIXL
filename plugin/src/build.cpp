@@ -1,4 +1,4 @@
-// The build at game start, from ItemXL's build.cpp.
+// The build at game start.
 //
 //   1. stamp: UIXL's build, the runtime, the game's and the mods' bundles, the mods' uixl folders, mods.settings;
 //      the same stamp as last time -> nothing to do
@@ -15,14 +15,13 @@
 #include "version.hpp"
 
 #include <algorithm>
-#include <atomic>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <functional>
 #include <set>
 #include <sstream>
-#include <thread>
 
 namespace fs = std::filesystem;
 
@@ -59,9 +58,9 @@ std::string suggest(const std::string& name, const std::vector<std::string>& can
         if (d <= std::max<size_t>(2, short_name(name).size() / 4)) near.push_back({d, c});
     }
     std::sort(near.begin(), near.end());
-    std::string out;
-    for (size_t i = 0; i < near.size() && i < 3; i++) out += (i ? ", " : "") + near[i].second;
-    return out.empty() ? "" : "; did you mean " + out + "?";
+    std::vector<std::string> best;
+    for (size_t i = 0; i < near.size() && i < 3; i++) best.push_back(near[i].second);
+    return best.empty() ? "" : "; did you mean " + join(best) + "?";
 }
 
 const char* kind_word(uint8_t kind) {
@@ -241,14 +240,12 @@ BuildResult build(const BuildOptions& opt) {
                 for (auto& c : split(cache_old[key], ',')) if (!c.empty()) cs.insert(c);
             }
             n_file++;
-            std::string list;
-            for (auto& c : cs) list += (list.empty() ? "" : ",") + c;
-            classes_cache += key + "\t" + list + "\n";
+            classes_cache += key + "\t" + join(cs, ",") + "\n";
         }
         res.laps += "(" + std::to_string(read_now) + " of " + std::to_string(idx.files.size()) + " files read) ";
         lap("classes");
-        // UIXL's own hook: the glossary's frame leaves the keys alone while a menu in it captures them (uixl.Input.frame).
-        // Only when a mod captures
+        // UIXL's own hook: the glossary's frame leaves the keys alone that a menu in it takes (uixl.Input.frame).
+        // Only when a mod takes keys
         const std::string FRAME = "red.game.witcher3.menus.glossary.GlossaryMainMenu";
         bool captures = false;
         for (auto& c : set.code) captures |= c.captures && !failed.count(c.mod);
@@ -282,8 +279,7 @@ BuildResult build(const BuildOptions& opt) {
             if (!f) {
                 std::vector<std::string> names;
                 for (auto& kv : idx.files) names.push_back(kv.second.name());
-                std::string near = e.find("did you mean") == std::string::npos ? suggest(h.swf, names) : "";
-                mod_error(h.mod, h.where + ": swf '" + h.swf + "': " + e + near);
+                mod_error(h.mod, h.where + ": swf '" + h.swf + "': " + e + suggest(h.swf, names));
                 continue;
             }
             by_file[lower(f->depot)].push_back(i);
@@ -293,9 +289,9 @@ BuildResult build(const BuildOptions& opt) {
                 if (kv.first != lower(f->depot) && kv.second.count(h.cls)) others.push_back(idx.files.at(kv.first).name());
             if (!others.empty() && !h.cls.empty() && told_elsewhere.insert({h.cls, f->depot}).second)
                 warnings.push_back(h.where + ": " + h.cls + " is defined in " + std::to_string(others.size()) +
-                                   " other file(s) too (first: " + others[0] + "); only " + f->name() + "'s copy is "
-                                   "hooked. Where another file's copy is used, the hook does not run; to hook every copy, put the class under "
-                                   "\"*\" instead of " + f->name());
+                                   " other file(s) too (first: " + others[0] + "). Only " + f->name() + "'s copy is "
+                                   "hooked. Where another file's copy is used, the hook does not run. To hook "
+                                   "every copy, put the class under \"*\" instead of " + f->name());
         }
         // the check while the game runs after a mod changed: only the files that mod hooks (the others are as at the
         // start, and reading all of them on one thread of low priority takes a minute)
@@ -352,10 +348,9 @@ BuildResult build(const BuildOptions& opt) {
                 } keep{kept, i, bad, h, star_ok};
                 if (h.kind == "texture") continue;   // checked when the file is written (patch_ui_file)
                 std::string at = h.where + ": " + f.name() + " " + h.cls + "." + h.member;
-                Abc* a = nullptr;
-                int c = -1;
-                for (auto& x : base)
-                    if ((c = x.find_class(h.cls)) >= 0) { a = &x; break; }
+                const ClassAt found = class_in(base, h.cls);
+                Abc* a = found.abc;
+                const int c = found.cls;
                 if (!a) {
                     std::vector<std::string> all;
                     for (auto& x : base)
@@ -392,10 +387,7 @@ BuildResult build(const BuildOptions& opt) {
                     if (!bd) { hook_error(at + ": " + ik.member + " has no code"); continue; }
                     if (!inner_places(*a, *bd, ik, places, seen, e2)) {
                         std::string near = ik.what == "const" ? "" : suggest(ik.target, seen);
-                        if (ik.what == "const" && !seen.empty() && seen.size() <= 12) {
-                            near = "; its constants: ";
-                            for (size_t q = 0; q < seen.size(); q++) near += (q ? ", " : "") + seen[q];
-                        }
+                        if (ik.what == "const" && !seen.empty() && seen.size() <= 12) near = "; its constants: " + join(seen);
                         hook_error(at + ": " + e2 + near);
                         continue;
                     }
@@ -410,21 +402,18 @@ BuildResult build(const BuildOptions& opt) {
                     bool own = false;
                     for (auto& tr : a->instances[c].traits) own |= a->name_of(tr.name) == nm;
                     if (own) {
-                        hook_error(at + ": " + h.cls + " defines " + nm + " itself; use the key '" + nm + "'");
+                        hook_error(at + ": " + h.cls + " defines " + nm + " itself. Use the key '" + nm + "'");
                         continue;
                     }
                     const AbcMethod* inherited = nullptr;
                     std::string from;
-                    for (std::string cn = a->instances[c].super_name ? a->full_name_of(a->instances[c].super_name) : "";
-                         !cn.empty() && !inherited;) {
-                        Abc* b = nullptr;
-                        int bc = -1;
-                        for (auto& x : base)
-                            if ((bc = x.find_class(cn)) >= 0) { b = &x; break; }
-                        if (!b) break;
-                        for (auto& tr : b->instances[bc].traits)
-                            if (b->name_of(tr.name) == nm && tr.kind == ABC_METHOD) { inherited = &b->methods[tr.index]; from = cn; }
-                        cn = b->instances[bc].super_name ? b->full_name_of(b->instances[bc].super_name) : "";
+                    std::string cn = a->super_of(c);
+                    for (int depth = 0; !cn.empty() && !inherited && depth < MAX_BASE_CLASSES; depth++) {
+                        const ClassAt b = class_in(base, cn);
+                        if (!b.abc) break;
+                        for (auto& tr : b.abc->instances[b.cls].traits)
+                            if (b.abc->name_of(tr.name) == nm && tr.kind == ABC_METHOD) { inherited = &b.abc->methods[tr.index]; from = cn; }
+                        cn = b.abc->super_of(b.cls);
                     }
                     if (!inherited) {
                         hook_error(at + ": no base class of " + h.cls + " in " + f.name() + " has a method " + nm);
@@ -435,50 +424,35 @@ BuildResult build(const BuildOptions& opt) {
                               std::to_string(inherited->params.size()));
                     continue;
                 }
-                // the key: name, get name, set name, static name, constructor
-                int want = ABC_METHOD;
-                std::string name = h.member;
-                bool is_static = false;
-                if (starts_with(name, "get ")) { want = ABC_GETTER; name = name.substr(4); }
-                else if (starts_with(name, "set ")) { want = ABC_SETTER; name = name.substr(4); }
-                else if (starts_with(name, "static ")) { is_static = true; name = name.substr(7); }
-                AbcTrait* t = nullptr;
-                AbcTrait ctor;
-                std::vector<std::string> names;   // the keys there are, for suggestions
-                for (int st = 0; st < 2; st++)
-                    for (auto& tr : st ? a->classes[c].traits : a->instances[c].traits) {
-                        std::string n = a->name_of(tr.name);
-                        std::string k = st ? "static " + n : tr.kind == ABC_GETTER ? "get " + n : tr.kind == ABC_SETTER ? "set " + n : n;
-                        names.push_back(k);
-                        if (k == h.member) t = &tr;
-                        else if (!t && st == is_static && n == name && h.kind != "add") t = &tr;   // the kind is checked below
-                    }
-                names.push_back("constructor");
-                if (h.member == "constructor") {
-                    ctor.kind = ABC_METHOD;
-                    ctor.index = a->instances[c].iinit;
-                    t = &ctor;
-                }
                 if (h.kind == "add") {
                     // a new method: no member of that name in the class or its bases in this file
-                    std::string owner;
-                    for (std::string cn = h.cls; !cn.empty() && owner.empty();) {
-                        Abc* b = nullptr;
-                        int bc = -1;
-                        for (auto& x : base)
-                            if ((bc = x.find_class(cn)) >= 0) { b = &x; break; }
-                        if (!b) break;
-                        for (auto* ts : {&b->instances[bc].traits, &b->classes[bc].traits})
-                            for (auto& tr : *ts)
-                                if (b->name_of(tr.name) == h.member) owner = cn;
-                        cn = b->instances[bc].super_name ? b->full_name_of(b->instances[bc].super_name) : "";
+                    std::string owner, cn = h.cls;
+                    for (int depth = 0; !cn.empty() && owner.empty() && depth < MAX_BASE_CLASSES; depth++) {
+                        const ClassAt b = class_in(base, cn);
+                        if (!b.abc) break;
+                        for (auto* ts : {&b.abc->instances[b.cls].traits, &b.abc->classes[b.cls].traits})
+                            if (b.abc->find_trait(*ts, h.member)) owner = cn;
+                        cn = b.abc->super_of(b.cls);
                     }
                     if (!owner.empty())
                         hook_error(at + ": !add makes a new method, but " + owner + " has a member " + h.member);
                     continue;
                 }
-                if (!t) { hook_error(at + ": no such member" + suggest(h.member, names)); continue; }
-                if (t->kind != want) { hook_error(at + ": is " + kind_word(t->kind)); continue; }
+                // the key: name, get name, set name, static name, constructor
+                const MemberKey key = parse_member_key(h.member);
+                AbcTrait ctor;
+                AbcTrait* t = nullptr;
+                if (h.member == "constructor") {
+                    ctor.kind = ABC_METHOD;
+                    ctor.index = a->instances[c].iinit;
+                    t = &ctor;
+                } else {
+                    std::vector<AbcTrait>& traits = key.is_static ? a->classes[c].traits : a->instances[c].traits;
+                    t = a->find_trait(traits, key.name, key.kind);
+                    if (!t) t = a->find_trait(traits, key.name);   // a member of another kind
+                }
+                if (!t) { hook_error(at + ": no such member" + suggest(h.member, names_of_members(*a, c))); continue; }
+                if (t->kind != key.kind) { hook_error(at + ": is " + kind_word(t->kind)); continue; }
                 const AbcMethod& m = a->methods[t->index];
                 int passed = (h.kind == "wrap" ? 2 : 1) + (int)m.params.size() + ((m.flags & ABC_NEED_REST) ? 1 : 0);
                 arity(passed, std::string("self") + (h.kind == "wrap" ? ", original" : "") + " and the method's " +
@@ -490,8 +464,8 @@ BuildResult build(const BuildOptions& opt) {
                         int gc = x.find_class(h.cls);
                         if (gc < 0) continue;
                         if (h.member == "constructor") theirs = abc_method_text(x, x.instances[gc].iinit);
-                        for (auto& tr : is_static ? x.classes[gc].traits : x.instances[gc].traits)
-                            if (tr.kind == want && x.name_of(tr.name) == name) theirs = abc_method_text(x, tr.index);
+                        if (auto* tr = x.find_trait(key.is_static ? x.classes[gc].traits : x.instances[gc].traits, key.name, key.kind))
+                            theirs = abc_method_text(x, tr->index);
                     }
                     if (theirs != mine)
                         warnings.push_back(at + ": the base of " + f.name() + " (" + f.sources.front().mod + ") " +
@@ -520,19 +494,12 @@ BuildResult build(const BuildOptions& opt) {
     {
         Bytes fb;
         if (read_file(opt.out_mod + "\\uixl.fingerprints", fb)) {
-            std::string all(fb.begin(), fb.end());
-            size_t p = 0;
-            while (p < all.size()) {
-                size_t e = all.find('\n', p);
-                if (e == std::string::npos) e = all.size();
-                std::string line = all.substr(p, e - p);
+            for (auto& line : split(std::string(fb.begin(), fb.end()), '\n')) {
                 size_t sp = line.rfind(' ');
                 if (sp != std::string::npos) old_fingerprints[line.substr(0, sp)] = line.substr(sp + 1);
-                p = e + 1;
             }
         }
     }
-    std::set<std::string> left_out(failed.begin(), failed.end());
     // each file's hooks and code, then the files patched in threads (the slow part), then the results in order
     struct Patch {
         const UiFile* f = nullptr;
@@ -602,12 +569,12 @@ BuildResult build(const BuildOptions& opt) {
                 fingerprints += key + " " + hash + "\n";
                 auto old = old_fingerprints.find(key);
                 if (old != old_fingerprints.end() && old->second != hash) {
-                    std::string who;
+                    std::vector<std::string> who;
                     for (auto& s : specs)
-                        if (s.cls + "." + s.method == rest.substr(0, sp) && who.find(s.mod) == std::string::npos)
-                            who += (who.empty() ? "" : ", ") + s.mod;
+                        if (s.cls + "." + s.method == rest.substr(0, sp) && std::find(who.begin(), who.end(), s.mod) == who.end())
+                            who.push_back(s.mod);
                     warnings.push_back(f.name() + ": " + rest.substr(0, sp) + " has changed since the last build (a game "
-                                       "update or a new base from another mod); check that the hooks of " + who +
+                                       "update or a new base from another mod). Check that the hooks of " + join(who) +
                                        " still fit");
                 }
                 continue;
@@ -693,17 +660,17 @@ BuildResult build(const BuildOptions& opt) {
     r << "UIXL " << UIXL_VERSION << " (runtime " << RUNTIME_VERSION << ") build " << now_text() << "  (" << tbuf << "s: "
       << res.laps << ")\n";
     if (!opt.environment.empty()) r << opt.environment << "\n";
-    std::string order;
+    std::vector<std::string> order;
     for (auto& m : set.order)
         if (std::any_of(set.code.begin(), set.code.end(), [&](const ModSwf& c) { return c.mod == m; }) ||
             std::any_of(set.hooks.begin(), set.hooks.end(), [&](const ModHook& h) { return h.mod == m; }))
-            order += (order.empty() ? "" : ", ") + m;
-    r << "\nmods with UIXL files, chain order (winner first): " << (order.empty() ? "none" : order) << "\n";
+            order.push_back(m);
+    r << "\nmods with UIXL files, chain order (winner first): " << (order.empty() ? "none" : join(order)) << "\n";
     for (auto& l : report) r << l << "\n";
     r << "\nfiles written: " << out_files.size() << "\n";
     for (auto& l : lines) r << "  " << l << "\n";
-    r << "\nleft out (mods with errors): " << left_out.size() << "\n";
-    for (auto& m : left_out) r << "  " << m << "\n";
+    r << "\nleft out (mods with errors): " << failed.size() << "\n";
+    for (auto& m : failed) r << "  " << m << "\n";
     r << "\nCONFLICTS: " << conflicts.size() << "\n";
     for (auto& c : conflicts) r << "  " << c << "\n";
     r << "\nERRORS: " << errors.size() << "\n";
@@ -722,7 +689,7 @@ BuildResult build(const BuildOptions& opt) {
     write_file(stage + "\\uixl.fingerprints", fingerprints.data(), fingerprints.size());
     // the WitcherScript part (script.cpp): the runtime's messages to the log, a hint after loading a save
     std::string ws = uixl_script(now_text() + " " + std::to_string(fnv1a64(res.report)), (int)errors.size(),
-                                 (int)conflicts.size(), set.incompatible);
+                                 (int)conflicts.size(), set.incompatible, set.outdated);
     make_dirs(stage + "\\content\\scripts\\local");
     res.ok &= write_file(stage + "\\content\\scripts\\local\\uixl.ws", ws.data(), ws.size());
     if (!classes_cache.empty()) write_file(stage + "\\uixl.classes", classes_cache.data(), classes_cache.size());

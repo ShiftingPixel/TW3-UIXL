@@ -1,8 +1,7 @@
 """Full ABC (AVM2 bytecode file) reader and writer in Python, for the tools.
 
-Everything is kept, so serialize(parse(x)) == x for files with canonical u30 encodings; the test
-roundtrip.py checks that against every ABC block of the game. Unlike Smooth UI's splice writer this one
-can add methods, bodies, traits and pool entries anywhere.
+Everything is kept, so serialize(parse(x)) == x for files with canonical u30 encodings. Methods, bodies, traits and
+pool entries can be added anywhere.
 """
 from __future__ import annotations
 
@@ -182,9 +181,6 @@ class Abc:
 
     def qname(self, ns: int, name: str) -> int:
         return self.multiname(Multiname(QNAME, name=self.string(name), ns=ns))
-
-    def pkg_qname(self, package: str, name: str) -> int:
-        return self.qname(self.namespace(PACKAGE_NS, package), name)
 
     # -- names ------------------------------------------------------------------------------------
     def mn_name(self, i: int) -> str:

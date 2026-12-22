@@ -1,0 +1,9 @@
+order: modTwo, modThree, modOne, modFour
+hook hud red.game.witcher3.hud.Hud.configUI const 1 !set n:2 (modTwo: uixl\hooks.yaml)
+hook hud red.game.witcher3.hud.Hud.configUI const 1 !set n:3 (modThree: uixl\hooks.yaml)
+hook hud red.game.witcher3.hud.Hud.configUI const 1 !set n:1 (modOne: uixl\hooks.yaml)
+hook hud red.game.witcher3.hud.Hud.configUI const 1 !set n:4 (modFour: uixl\hooks.yaml)
+report [after] modOne after modFour
+report [after] modThree after modOne
+report [after] modTwo after modThree
+exit 0

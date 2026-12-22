@@ -28,14 +28,8 @@ Data.bind(self, "mymod.status", function(text:String):void { status.text = text;
 Data.bind(self, "mymod.entries", function(list:Array):void { /* ... */ });
 ```
 
-The function runs whenever the script sets the key. `self` is the hooked menu or one of its components; it must be on
-the menu's display list.
-
-Do not register with the game's `GameEvent.REGISTER` and a function of your own: the game's binding expects a method
-of an object. `Data.bind` makes such an object and keeps it while the menu lives. Errors in the function are
-reported and do not reach the game.
-
-Choose keys with a prefix of your own, so they do not clash with the game's keys or another mod's.
+The function runs whenever the script sets the key. The details are on the page of
+[`uixl.Data`](08-runtime.md#uixldata-to-and-from-witcherscript).
 
 ## Calls into the menu: `!add`
 
@@ -58,7 +52,7 @@ f = m_flashModule.GetMemberFlashFunction("mymodSetTitle");
 f.InvokeSelfOneArg(FlashArgString("Hello"));
 ```
 
-The function gets `(self, args...)`; its result is returned to the script. Arguments come as `FlashArgInt`,
+The function gets `(self, args...)`. Its result is returned to the script. Arguments come as `FlashArgInt`,
 `FlashArgNumber`, `FlashArgBool`, `FlashArgString` and the other `FlashArg*` of the game; `InvokeSelfOneArg`,
 `InvokeSelfTwoArgs` and their siblings take one, two or more.
 
@@ -83,13 +77,13 @@ event OnMyModSaved(slot : string)
 }
 ```
 
-An event returns `bool`. Every path must return a value; an empty `return;` does not compile, also inside an event
+An event returns `bool`. Every path must return a value. An empty `return;` does not compile, also inside an event
 wrapped with `@wrapMethod`.
 
 ## A round trip
 
 All three channels together, in a mod that puts a save button into the pause menu. When the menu opens, the button
-asks the script whether saving is allowed now; the script answers through a method the mod added with `!add`. A click
+asks the script whether saving is allowed now. The script answers through a method the mod added with `!add`. A click
 asks the script to save, and the script answers with a status line through the value storage.
 
 ```yaml
@@ -166,9 +160,9 @@ function OnTick(timeDelta : float)
 }
 ```
 
-UIXL's own script, `mod00000_UIXL\content\scripts\local\uixl.ws`, writes the runtime's messages to the TW3SE log,
-blocks the menu's keys while `Input.capture` runs (it wraps `OnInputHandled` of `CR4CommonMenu`, `CR4InventoryMenu`
-and `CR4MenuPopup`, and `OnHotkeyTriggered` of `CR4CommonMenu`; a mod's own wraps of them still work) and shows the
-notice after loading a save. It uses a native function of `UIXL.dll`; removing UIXL means removing its output mod too.
+UIXL's own script, `mod00000_UIXL\content\scripts\local\uixl.ws`, writes the runtime's messages to the TW3SE log, blocks
+the menu's keys while `Input.capture` runs (it wraps `OnInputHandled` of `CR4CommonMenu`, `CR4InventoryMenu` and
+`CR4MenuPopup` as well as `OnHotkeyTriggered` of `CR4CommonMenu`; a mod's own wraps of them still work) and shows the
+notice after loading a save. It uses a native function of `UIXL.dll`. Removing UIXL means removing its output mod too.
 
 Next: [Graphics and textures](07-graphics-and-textures.md).

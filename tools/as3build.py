@@ -9,12 +9,14 @@ The way is taken from dev-tools/build-as3.py of Smooth UI Remastered (MIT, https
 The sources can import Flash's own classes and each other, not the game's (FFDec does not know them): code reaches
 the game through untyped access (Object, *) and getDefinitionByName.
 
-    python tools/as3build.py <source folder> <out.abc> [--ffdec <ffdec-cli.exe>] [--extern <folder>]
+    python tools/as3build.py <source folder> <out.abc> [--ffdec <ffdec-cli.exe>]
 
-A mod is compiled with --extern runtime/src: it may use uixl.State, uixl.Log and so on, which UIXL adds at run time.
+This is for UIXL's runtime, which has to compile without uixl-cli. A mod, which uses the runtime, is compiled with
+uixl-cli compile, as its author does it: compile_mod().
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import struct
 import subprocess
@@ -39,8 +41,7 @@ def class_names(source: str) -> list[str]:
     return sorted(out)
 
 
-def _u30(v: int) -> bytes:
-    return abcfile.u30(v)
+_u30 = abcfile.u30
 
 
 def _string(text: str) -> bytes:
@@ -103,7 +104,7 @@ def swf_with_abcs(abcs: list[tuple[str, bytes]], main: str | None = None) -> byt
 
 
 def extract_abc(swf: bytes) -> bytes:
-    body = zlib.decompress(swf[8:]) if swf[:1] in (b"C",) else swf[8:]
+    body = zlib.decompress(swf[8:]) if swf[:1] == b"C" else swf[8:]
     p = (5 + 4 * (body[0] >> 3) + 7) // 8 + 4
     found = []
     while p + 2 <= len(body):
@@ -126,68 +127,10 @@ def extract_abc(swf: bytes) -> bytes:
     return found[0]
 
 
-def empty_unreached(abc) -> int:
-    """After the extern scripts are left out, their classes' code is still there though nothing can run it (the
-    classes are defined elsewhere at run time). Every method the kept scripts cannot reach (script init, the classes
-    they define, closures made by newfunction) gets the shortest body, returnvoid; the trait lists of classes they do
-    not define are emptied. Indices stay. The same as empty_unreached in plugin/src/author.cpp. Returns how many
-    bodies were emptied."""
-    reach = [False] * len(abc.methods)
-    done = [False] * len(abc.instances)
-    todo = []
-
-    def add(m):
-        if 0 <= m < len(reach) and not reach[m]:
-            reach[m] = True
-            todo.append(m)
-
-    def traits(ts):
-        for t in ts:
-            if t.kind in (abcfile.METHOD, abcfile.GETTER, abcfile.SETTER, abcfile.FUNCTION):
-                add(t.index)
-            elif t.kind == abcfile.CLASS and t.index < len(done) and not done[t.index]:
-                done[t.index] = True
-                add(abc.instances[t.index].iinit)
-                add(abc.classes[t.index].cinit)
-                traits(abc.instances[t.index].traits)
-                traits(abc.classes[t.index].traits)
-
-    for sc in abc.scripts:
-        add(sc.init)
-        traits(sc.traits)
-    body = {b.method: b for b in abc.bodies}
-    while todo:
-        b = body.get(todo.pop())
-        if b is None:
-            continue
-        for op, args in abcfile.decode(b.code):
-            if op == 0x40 and args:      # newfunction
-                add(args[0])
-            elif op == 0x58 and args:    # newclass
-                traits([abcfile.Trait(name=0, kind=abcfile.CLASS, index=args[0])])
-    for k in range(len(abc.instances)):
-        if not done[k]:
-            abc.instances[k].traits = []
-            abc.classes[k].traits = []
-    emptied = 0
-    for b in abc.bodies:
-        if b.method < len(reach) and not reach[b.method]:
-            b.code = bytes([0x47])       # returnvoid
-            b.exceptions = []
-            b.traits = []
-            b.max_stack = 0
-            b.max_scope = b.init_scope
-            emptied += 1
-    return emptied
-
-
-def sources_hash(*folders: str | None) -> str:
+def sources_hash(*folders: str) -> str:
     """sha256 of every .as file below the folders (path and content): the key of the compile cache"""
-    import hashlib
     h = hashlib.sha256()
     for folder in folders:
-        if not folder:
-            continue
         for d, _, files in sorted(os.walk(folder)):
             for n in sorted(files):
                 if n.endswith(".as"):
@@ -201,28 +144,46 @@ def sources_hash(*folders: str | None) -> str:
 CACHE = os.path.join(os.environ.get("LOCALAPPDATA", tempfile.gettempdir()), "uixl_compile_cache")
 
 
-def compile_folder(source: str, ffdec: str, extern: str | None = None) -> bytes:
-    """compile_uncached, but the result is kept by the hash of the sources: FFDec (Java) runs only when they changed"""
-    key = os.path.join(CACHE, sources_hash(source) + "_" + sources_hash(extern) + ".abc")
+def cli_hash() -> str:
+    """sha256 of uixl-cli.exe: a mod's compiled code depends on it, not only on its sources"""
+    with open(paths.CLI, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def cached(key: str, make) -> bytes:
+    """make()'s result, kept by the key: FFDec (Java) runs only when something changed"""
+    key = os.path.join(CACHE, key + ".abc")
     if os.path.isfile(key):
         with open(key, "rb") as f:
             return f.read()
-    data = compile_uncached(source, ffdec, extern)
+    data = make()
     os.makedirs(CACHE, exist_ok=True)
     with open(key, "wb") as f:
         f.write(data)
     return data
 
 
-def compile_uncached(source: str, ffdec: str, extern: str | None = None) -> bytes:
-    """extern: a folder of classes the code may use but that are defined elsewhere at run time (UIXL's runtime for a
-    mod): compiled along, then their definitions (the script that defines each) are left out of the result"""
-    own = class_names(source)
-    ext = class_names(extern) if extern else []
-    clash = set(own) & set(ext)
-    if clash:
-        raise RuntimeError(f"classes in both folders: {sorted(clash)}")
-    names = sorted(own + ext)
+def compile_folder(source: str, ffdec: str) -> bytes:
+    """the ABC of the sources, compiled only when they changed"""
+    return cached(sources_hash(source), lambda: compile_uncached(source, ffdec))
+
+
+def compile_mod(source: str, ffdec: str) -> bytes:
+    """the ABC of a mod's sources, by uixl-cli compile"""
+    def make():
+        with tempfile.TemporaryDirectory() as tmp:
+            out = os.path.join(tmp, "mod.swf")
+            r = subprocess.run([paths.CLI, "compile", source, out, "--ffdec", ffdec], capture_output=True, text=True,
+                               errors="replace")
+            if r.returncode:
+                raise RuntimeError(f"{source}: {r.stdout}{r.stderr}")
+            with open(out, "rb") as f:
+                return extract_abc(f.read())
+    return cached(sources_hash(source) + "_" + cli_hash(), make)
+
+
+def compile_uncached(source: str, ffdec: str) -> bytes:
+    names = class_names(source)
     if not names:
         raise RuntimeError(f"no .as files in {source}")
     if not ffdec or not os.path.isfile(ffdec):
@@ -232,7 +193,7 @@ def compile_uncached(source: str, ffdec: str, extern: str | None = None) -> byte
         with open(stub, "wb") as f:
             f.write(stub_swf(names))
         for name in names:
-            src = os.path.join(source if name in own else extern, *name.split(".")) + ".as"
+            src = os.path.join(source, *name.split(".")) + ".as"
             dst = os.path.join(scripts, *name.split(".")) + ".as"
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             with open(src, "rb") as a, open(dst, "wb") as b:
@@ -249,18 +210,6 @@ def compile_uncached(source: str, ffdec: str, extern: str | None = None) -> byte
     stubs = [abc.mn_full(i.name) for i in abc.instances if (b := abc.body_of(i.iinit)) and b.code == EMPTY_METHOD]
     if defined != names or stubs:
         raise RuntimeError(f"compile errors (defines {defined}; still stubs: {stubs}). FFDec says:\n{output or '(nothing)'}")
-    if ext:
-        # leave out the scripts that define the extern classes; their class entries stay (indices do not move) but
-        # are never defined here, so at run time the names resolve to the real ones (UIXL's runtime block)
-        def classes_of(script):
-            return [abc.mn_full(abc.instances[t.index].name) for t in script.traits if t.kind == abcfile.CLASS]
-        for sc in abc.scripts:
-            names_here = classes_of(sc)
-            if any(n in ext for n in names_here) and any(n in own for n in names_here):
-                raise RuntimeError("a script defines own and extern classes together")
-        abc.scripts = [sc for sc in abc.scripts if not any(n in ext for n in classes_of(sc))]
-        empty_unreached(abc)
-        data = abcfile.serialize(abc)
     return data
 
 
@@ -271,16 +220,11 @@ def main() -> int:
         k = args.index("--ffdec")
         ffdec = args[k + 1]
         del args[k:k + 2]
-    extern = None
-    if "--extern" in args:
-        k = args.index("--extern")
-        extern = args[k + 1]
-        del args[k:k + 2]
     if len(args) != 2:
         print(__doc__)
         return 2
     try:
-        data = compile_folder(args[0], ffdec, extern)
+        data = compile_folder(args[0], ffdec)
     except RuntimeError as e:
         print(e)
         return 1

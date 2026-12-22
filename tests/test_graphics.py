@@ -10,16 +10,14 @@ size, children and text, tests/runtime_logic/gfx_mod); an embedded font and an i
 """
 import os
 import struct
-import subprocess
 import sys
 import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(HERE)
-sys.path.insert(0, ROOT)
-sys.path.insert(0, HERE)
-from tools import as3build, paths  # noqa: E402
+sys.path.insert(0, HERE)   # examples/build_examples.py makes its symbol with the functions here
+from cli import cli, paths  # noqa: E402
 import test_runtime_logic  # noqa: E402
+from tools import as3build  # noqa: E402
 
 HOOKS = ["ggame.GfxMain.show=after:modG:rmodg.GfxMod.afterShow",
          "ggame.GameClip.frame2=after:modG:rmodg.GfxMod.afterFrame2"]   # a frame script
@@ -166,15 +164,12 @@ def tags_of(data: bytes):
 def run() -> tuple[list[str], str]:
     if not paths.RUFFLE or not os.path.isfile(paths.RUFFLE):
         return [], "skipped: Ruffle not found"
-    if not paths.FFDEC or not os.path.isfile(paths.FFDEC):
-        return [], "skipped: FFDec not found"
     work = os.path.join(paths.WORK, "graphics")
     os.makedirs(work, exist_ok=True)
     src = os.path.join(HERE, "runtime_logic")
-    rt = os.path.join(ROOT, "runtime", "src")
     try:
-        game = as3build.compile_folder(os.path.join(src, "gfx_game"), paths.FFDEC, rt)
-        mod = as3build.compile_folder(os.path.join(src, "gfx_mod"), paths.FFDEC, rt)
+        game = as3build.compile_mod(os.path.join(src, "gfx_game"), paths.FFDEC)
+        mod = as3build.compile_mod(os.path.join(src, "gfx_mod"), paths.FFDEC)
     except RuntimeError as e:
         return [f"compiling the test: {e}"], ""
     base = os.path.join(work, "base.swf")
@@ -185,12 +180,11 @@ def run() -> tuple[list[str], str]:
                      symbols([(0, "ggame.GfxMain"), (4, "ggame.GameClip")])]))
     p: list[str] = []
 
-    def patch(mod_bytes: bytes, out: str) -> subprocess.CompletedProcess:
+    def patch(mod_bytes: bytes, out: str):
         m = os.path.join(work, "mod.swf")
         with open(m, "wb") as f:
             f.write(mod_bytes)
-        return subprocess.run([paths.CLI, "patch", base, out, "--mod", "modG", m] + [x for h in HOOKS for x in ("--hook", h)],
-                              capture_output=True, text=True)
+        return cli("patch", base, out, "--mod", "modG", m, *(x for h in HOOKS for x in ("--hook", h)))
 
     out = os.path.join(work, "patched.swf")
     r = patch(mod_swf(mod), out)
@@ -226,11 +220,3 @@ def run() -> tuple[list[str], str]:
         if r.returncode == 0 or want not in r.stdout + r.stderr:
             p.append(f"{what}: expected an error with {want!r}, got {(r.stdout + r.stderr).strip()}")
     return p, f"{n} cases in Ruffle; ids, SymbolClass, refused font and import"
-
-
-if __name__ == "__main__":
-    probs, note = run()
-    print(note)
-    for x in probs:
-        print("FAIL " + x)
-    sys.exit(1 if probs else 0)

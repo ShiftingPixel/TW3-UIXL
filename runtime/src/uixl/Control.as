@@ -9,8 +9,8 @@ package uixl
 
 	/**
 	 * A mod's own button-like element: UIXL keeps its state and handles mouse, keyboard and gamepad; the mod draws it.
-	 * There is no look of UIXL's own: draw(c) is called whenever the state or the scale on the screen changes and draws c.sprite as the mod likes
-	 * (vector, bitmap, the game's look from uixl.style, anything).
+	 * There is no look of UIXL's own: draw(c) is called whenever the state or the scale on the screen changes and
+	 * draws c.sprite as the mod likes (vector, bitmap, the game's look from uixl.style, anything).
 	 *
 	 *   var c:Control = new Control(sprite, function(c:Control):void {
 	 *       var px:Pixel = Pixel.of(c.sprite);
@@ -23,6 +23,9 @@ package uixl
 	 * States: hover (mouse over), focused (chosen by keyboard or pad, see uixl.Focus), pressed, disabled, active (the
 	 * mod's own "selected" or "on"). holdProgress() is 0..1 while pressed, for a fill or a bar. A press let go after
 	 * clickMs counts as a hold that was given up when onHold is set (no click).
+	 *
+	 * A mouse that is not moving does not hover: while the player uses the gamepad, and after uixl.Focus has moved,
+	 * the control is hovered again once the mouse moves over it.
 	 */
 	public class Control
 	{
@@ -53,6 +56,11 @@ package uixl
 		private var pressStartedAt:int;
 		private var held:Boolean;
 		private var mouseStage:Object;
+		private var rests:Boolean;         // the mouse is over the control, but does not count as hovering
+		private var arrives:Boolean;       // onHover runs, and may move the focus here
+		private var stopDevice:Function;   // while it is hovered: ends the listening for the gamepad
+		private var restX:Number;
+		private var restY:Number;
 
 		private static var sprites:Dictionary = new Dictionary(true);
 
@@ -162,20 +170,73 @@ package uixl
 
 		private function onOver(e:MouseEvent):void
 		{
+			if (Input.isPad) wait();   // the control came to the mouse, not the mouse to the control
+			else over();
+		}
+
+		private function over():void
+		{
+			wake();
+			if (stopDevice != null) stopDevice();
 			hover = true;
+			arrives = true;
+			stopDevice = Input.onDevice(sprite, function(pad:Boolean):void { if (pad) rest(); });
 			fire(onHover, true);
+			arrives = false;
 			redraw();
 		}
 
-		private function onOut(e:MouseEvent):void
+		/** the player uses keys now: no longer hovered until the mouse moves */
+		internal function rest():void
 		{
-			hover = false;
+			if (!hover || arrives || pressed || !sprite.stage) return;
+			wait();
+			unhover();
+		}
+
+		private function unhover():void
+		{
+			endHover();
 			fire(onHover, false);
 			redraw();
 		}
 
+		private function endHover():void
+		{
+			hover = false;
+			if (stopDevice != null) stopDevice();
+			stopDevice = null;
+		}
+
+		private function wait():void
+		{
+			rests = true;
+			restX = sprite.stage ? sprite.stage.mouseX : 0;
+			restY = sprite.stage ? sprite.stage.mouseY : 0;
+			sprite.addEventListener(MouseEvent.MOUSE_MOVE, onMove, false, 0, false);
+		}
+
+		private function wake():void
+		{
+			rests = false;
+			sprite.removeEventListener(MouseEvent.MOUSE_MOVE, onMove);
+		}
+
+		// Scaleform also sends this when something moves under a mouse that is not moving
+		private function onMove(e:MouseEvent):void
+		{
+			if (e.stageX != restX || e.stageY != restY) over();
+		}
+
+		private function onOut(e:MouseEvent):void
+		{
+			wake();
+			if (hover) unhover();
+		}
+
 		private function onMouseDown(e:MouseEvent):void
 		{
+			if (rests) over();
 			var o:Object = e;
 			if (o.hasOwnProperty("buttonIdx") && o.buttonIdx == 1)
 			{
@@ -198,7 +259,8 @@ package uixl
 		{
 			if (mouseStage) mouseStage.removeEventListener(MouseEvent.MOUSE_UP, onMouseUp);
 			mouseStage = null;
-			hover = false;
+			wake();
+			endHover();
 			if (pressed) pressEnd(false);
 		}
 	}

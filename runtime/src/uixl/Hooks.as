@@ -18,19 +18,19 @@ package uixl
 	 *   wrap, replace          reported; if the original has not run yet, it runs now (with the same arguments)
 	 *   function not found     reported once, skipped
 	 * Errors of the original itself pass through as they would without UIXL.
- *
- * A chain with only before and after hooks (and a fixed number of arguments) does not come through call(): its
- * trampoline calls before(), the original and after() itself.
- *
- * UIXL.ini stats=1 (";s" in the chain): time per frame. Slow frames (40 ms or more) are logged with the hooks that
- * ran in them, every 10 s a summary (frames, average, longest, the busiest hooks).
+	 *
+	 * A chain with only before and after hooks (and a fixed number of arguments) does not come through call(): its
+	 * trampoline calls before(), the original and after() itself.
+	 *
+	 * UIXL.ini stats=1 (";s" in the chain): time per frame. Slow frames (40 ms or more) are logged with the hooks that
+	 * ran in them, every 10 s a summary (frames, average, longest, the busiest hooks).
 	 *
 	 * Inside a method: a call there goes through site(), which passes the object the call goes to after
 	 * self; a read or write of a field goes through filter().
 	 */
 	public class Hooks
 	{
-		public static const VERSION:String = "2";
+		public static const VERSION:String = "3";
 
 		private static var chains:Object = {};
 
@@ -231,7 +231,7 @@ package uixl
 			if (h.stats) leave(h, t);
 		}
 
-		// ---- UIXL.ini stats=1: time per frame, as Improved UI Performance XL's Measure does ----
+		// ---- UIXL.ini stats=1: time per frame ----
 		// A hook's time counts once when it calls itself (depth); the hooks' total counts the outermost hook only.
 		// Every frame of SLOW_MS or more goes to the log with the hooks that ran in it; every 10 s a summary of the
 		// frames (count, average, longest) and the hooks' share. "rest" is the frame minus the hooks: the game's own

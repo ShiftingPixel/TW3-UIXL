@@ -34,5 +34,5 @@ CONFLICTS: 1
 ERRORS: 0
 
 WARNINGS: 2
-  modAlpha: uixl\hooks.yaml: red.game.witcher3.hud.states.StateMachine is defined in 30 other file(s) too (first: hud_anchors); only hud's copy is hooked. Where another file's copy is used, the hook does not run; to hook every copy, put the class under "*" instead of hud
-  modBeta: uixl\hooks.yaml: red.game.witcher3.hud.modules.HudModuleBase is defined in 30 other file(s) too (first: hud_anchors); only hud's copy is hooked. Where another file's copy is used, the hook does not run; to hook every copy, put the class under "*" instead of hud
+  modAlpha: uixl\hooks.yaml: red.game.witcher3.hud.states.StateMachine is defined in 30 other file(s) too (first: hud_anchors). Only hud's copy is hooked. Where another file's copy is used, the hook does not run. To hook every copy, put the class under "*" instead of hud
+  modBeta: uixl\hooks.yaml: red.game.witcher3.hud.modules.HudModuleBase is defined in 30 other file(s) too (first: hud_anchors). Only hud's copy is hooked. Where another file's copy is used, the hook does not run. To hook every copy, put the class under "*" instead of hud

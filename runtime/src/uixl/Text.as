@@ -30,21 +30,31 @@ package uixl
 		}
 
 		/**
-		 * Sets the size of the whole text to max, then one smaller at a time down to min while the text is wider than
-		 * the field (less margin units on both sides together).
+		 * Gives the whole text the largest size from max down to min at which it is not wider than the field (less margin
+		 * units on both sides together); min when none fits.
 		 */
 		public static function fit(field:TextField, max:int, min:int, margin:Number = 6):void
 		{
 			var fmt:TextFormat = field.getTextFormat();
+			if (fits(field, fmt, max, margin) || max <= min) return;
+			// by halving: every size tried lays the text out again
+			var low:int = min;
+			var high:int = max - 1;
 			var size:int = max;
+			while (low < high)
+			{
+				size = (low + high + 1) >> 1;
+				if (fits(field, fmt, size, margin)) low = size;
+				else high = size - 1;
+			}
+			if (size != low) fits(field, fmt, low, margin);
+		}
+
+		private static function fits(field:TextField, fmt:TextFormat, size:int, margin:Number):Boolean
+		{
 			fmt.size = size;
 			field.setTextFormat(fmt);
-			while (field.textWidth > field.width - margin && size > min)
-			{
-				size--;
-				fmt.size = size;
-				field.setTextFormat(fmt);
-			}
+			return field.textWidth <= field.width - margin;
 		}
 
 		/**

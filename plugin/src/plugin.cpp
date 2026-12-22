@@ -7,8 +7,8 @@
 // Console command (TW3SE console / pipe):
 //   /uixl            summary of the last build
 //   /uixl version    UIXL, TW3SE and game build
-//   /uixl report    errors, conflicts and warnings of the last build (all of it: uixl_report.txt)
-//   /uixl rebuild   builds again now; the game reads the result at its next start
+//   /uixl report     errors, conflicts and warnings of the last build (all of it: uixl_report.txt)
+//   /uixl rebuild    builds again now; the game reads the result at its next start
 //   /uixl reload     builds now while the game runs, as a change of a file does (see "changes while the game runs")
 //   /uixl live on|off   watch the mods' uixl folders while the game runs (on by default, for this session)
 //
@@ -23,8 +23,8 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
-#include <filesystem>
 #include <mutex>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -40,7 +40,7 @@ static std::string g_env;
 static uixl::BuildOptions g_opt;
 static int g_messages = 0;
 static std::vector<std::wstring> g_watch_files;   // the mods' files the start's build read (live changes)
-static std::wstring wide(const std::string& s);
+static std::thread* g_watch = nullptr;             // looks at them (see "changes while the game runs")
 
 static void log_line(const std::string& m) {
     if (g_api) g_api->Log("UIXL", "%s", m.c_str());
@@ -52,15 +52,15 @@ static std::string ini_value(const char* key, const char* def) {
     return uixl::ini_value(uixl::module_folder() + "\\UIXL.ini", "UIXL", key, def);
 }
 static bool ini_flag(const char* key) { return ini_value(key, "0") == "1"; }
-static bool ini_debug() { return ini_flag("debug"); }
 
 static void run_build(bool force) {
     try {
         g_opt.force = force;
-        g_opt.debug = ini_debug();
+        g_opt.debug = ini_flag("debug");
         g_opt.stats = ini_flag("stats");
         uixl::BuildResult r = uixl::build(g_opt);
-        for (auto& w : r.watch) g_watch_files.push_back(wide(w));
+        if (!g_watch)   // once the thread runs, the list is its own (/uixl rebuild on the main thread leaves it alone)
+            for (auto& w : r.watch) g_watch_files.push_back(uixl::to_wide(w));
         if (!r.built) {
             g_summary = "UIXL: nothing changed since the last start";
         } else {
@@ -101,8 +101,7 @@ static std::string report_problems() {
 // the build writes mod00000_UIXL. Should LOOK_STRIKES looks in a row cost more than LOOK_LIMIT, the watching stops
 // for the session. A look's cost is the thread's own CPU time, not the time on the clock: the thread runs at the lowest
 // CPU and I/O priority, so while the game is busy (loading, compiling scripts) it waits long, and waiting costs the
-// game nothing (game test: 236 ms on the clock for 10 files during the game's start).
-static std::thread* g_watch = nullptr;
+// game nothing.
 static std::atomic<bool> g_stop{false}, g_reload{false}, g_live_on{true};
 static std::mutex g_logs_m;
 static std::vector<std::string> g_logs;
@@ -134,14 +133,6 @@ static void live_log(const std::string& m) {
     g_api->RunOnMainThread(&flush_logs, nullptr);
 }
 
-static std::wstring wide(const std::string& s) {
-    if (s.empty()) return {};
-    int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), nullptr, 0);
-    std::wstring w((size_t)n, L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), &w[0], n);
-    return w;
-}
-
 // size and date of each file: one call per file, no folder listing
 static std::vector<std::string> signature(const std::vector<std::wstring>& files) {
     std::vector<std::string> s;
@@ -156,31 +147,17 @@ static std::vector<std::string> signature(const std::vector<std::wstring>& files
 
 // the mod folder a watched file lies in (lower case): Mods\<mod>\uixl\...
 static std::string mod_of(const std::wstring& file) {
-    std::wstring dir = wide(g_opt.mods_dir) + L"\\";
+    std::wstring dir = uixl::to_wide(g_opt.mods_dir) + L"\\";
     if (file.size() <= dir.size() || _wcsnicmp(file.c_str(), dir.c_str(), dir.size()) != 0) return "";
     std::wstring rest = file.substr(dir.size());
-    std::wstring mod = rest.substr(0, rest.find(L'\\'));
-    int n = WideCharToMultiByte(CP_UTF8, 0, mod.c_str(), (int)mod.size(), nullptr, 0, nullptr, nullptr);
-    std::string out((size_t)n, '\0');
-    WideCharToMultiByte(CP_UTF8, 0, mod.c_str(), (int)mod.size(), &out[0], n, nullptr, nullptr);
-    return uixl::lower(out);
+    return uixl::lower(uixl::to_utf8(rest.substr(0, rest.find(L'\\'))));
 }
 
 // /uixl reload: the files as the folders have them now (the one time the thread lists folders)
 static std::vector<std::wstring> list_watch() {
     std::vector<std::wstring> out;
-    std::error_code ec;
-    namespace fs = std::filesystem;
-    for (auto& d : fs::directory_iterator(fs::u8path(g_opt.mods_dir), ec)) {
-        std::error_code de;
-        fs::path u = d.path() / "uixl";
-        if (!d.is_directory(de) || !fs::is_directory(u, de)) continue;
-        std::error_code fe;
-        for (auto it = fs::recursive_directory_iterator(u, fe); !fe && it != fs::recursive_directory_iterator(); it.increment(fe)) {
-            std::error_code re;
-            if (it->is_regular_file(re)) out.push_back(it->path().wstring());
-        }
-    }
+    for (auto& mod : uixl::list_dirs(g_opt.mods_dir))
+        for (auto& f : uixl::scan_files(g_opt.mods_dir + "\\" + mod + "\\uixl", "", true)) out.push_back(uixl::to_wide(f.path));
     return out;
 }
 
@@ -196,7 +173,7 @@ static void live_build(const std::set<std::string>& changed = {}) {
     try {
         uixl::BuildResult r = uixl::build(o);
         live_log("live: checked, " + std::to_string(r.errors) + " error(s), " + std::to_string(r.conflicts) +
-                 " conflict(s), " + std::to_string(r.warnings) + " warning(s); the game takes the change at its next start");
+                 " conflict(s), " + std::to_string(r.warnings) + " warning(s). The game takes the change at its next start");
         bool in = false;
         int shown = 0;
         for (auto& line : uixl::split(r.report, '\n')) {   // the errors and conflicts themselves
@@ -230,7 +207,7 @@ static void watch_loop() {
             g_live_on = false;
             live_log("live: watching off for this session, " + std::to_string(LOOK_STRIKES) + " looks in a row at " +
                      std::to_string(g_watch_files.size()) + " file(s) cost " + std::to_string((int)cpu) +
-                     " ms of CPU time or more; /uixl reload still builds");
+                     " ms of CPU time or more. /uixl reload still builds");
             continue;
         }
         if (now != seen && now == last) {   // build once the files stay the same for a second
@@ -245,6 +222,17 @@ static void watch_loop() {
     }
 }
 
+// the thread; an error in it ends the watching, not the game
+static void watch() {
+    try {
+        watch_loop();
+    } catch (const std::exception& e) {
+        live_log(std::string("live: watching off for this session: ") + e.what());
+    } catch (...) {
+        live_log("live: watching off for this session after an unknown error");
+    }
+}
+
 static void cmd_uixl(const char* args, char* reply, uint32_t size) {
     std::string a = args ? uixl::trim(args) : "";
     std::string out;
@@ -256,7 +244,7 @@ static void cmd_uixl(const char* args, char* reply, uint32_t size) {
         out = g_summary + "\n(the game reads it at its next start)";
     } else if (a == "reload") {
         if (!g_watch) out = "live changes are off (UIXL found no mods folder)";
-        else { g_reload = true; out = "UIXL builds now; the TW3SE log says what was rebuilt"; }
+        else { g_reload = true; out = "UIXL builds now. The TW3SE log says what was rebuilt"; }
     } else if (a == "live on" || a == "live off") {
         g_live_on = a == "live on";
         out = std::string("live changes ") + (g_live_on ? "on" : "off") + " for this session";
@@ -264,28 +252,26 @@ static void cmd_uixl(const char* args, char* reply, uint32_t size) {
     std::snprintf(reply, size, "%s", out.c_str());
 }
 
-// import function UIXL_Log(text : string) : bool;
-static void native_log(void* self, void* frame, void* result) {
-    (void)self;
+// the one argument of a native, a string
+static std::string string_param(void* frame) {
     unsigned char buf[16] = {0};
     g_api->ReadParam(frame, buf);
     g_api->EndParams(frame);
     char* text = nullptr;
     std::memcpy(&text, buf, sizeof text);
+    return text ? text : "";
+}
+
+// import function UIXL_Log(text : string) : bool;
+static void native_log(void*, void* frame, void* result) {
     g_messages++;
-    log_line(std::string("[runtime] ") + (text ? text : ""));
+    log_line("[runtime] " + string_param(frame));
     if (result) *static_cast<bool*>(result) = true;
 }
 
 // import function UIXL_Typing(command : string) : string;
-static void native_typing(void* self, void* frame, void* result) {
-    (void)self;
-    unsigned char buf[16] = {0};
-    g_api->ReadParam(frame, buf);
-    g_api->EndParams(frame);
-    char* text = nullptr;
-    std::memcpy(&text, buf, sizeof text);
-    std::string answer = uixl::typing_command(text ? text : "");
+static void native_typing(void*, void* frame, void* result) {
+    std::string answer = uixl::typing_command(string_param(frame));
     if (result) g_api->ReturnString(result, answer.data(), (uint32_t)answer.size());
 }
 
@@ -318,8 +304,8 @@ TW3SE_EXPORT int TW3SE_PluginLoad(const TW3SE_Interface* api) {
     log_line("game: " + g_opt.game);
     run_build(false);
     g_live_on = ini_value("live", "1") != "0";   // live=0: no watching; /uixl reload and /uixl live on still work
-    if (!g_live_on) log_line("live: watching off (UIXL.ini live=0); /uixl reload still builds");
-    if (!g_opt.mods_dir.empty()) g_watch = new std::thread(watch_loop);
+    if (!g_live_on) log_line("live: watching off (UIXL.ini live=0). /uixl reload still builds");
+    if (uixl::is_game(g_opt.game)) g_watch = new std::thread(watch);
     return 1;   // stay loaded even after a failed build: the game starts with the last good output
 }
 

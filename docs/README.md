@@ -7,7 +7,7 @@ already know.
 
 ## For modders
 
-Start here if you want to build mods with UIXL. The pages build on each other; read them in order the first time.
+Start here if you want to build mods with UIXL. The pages build on each other. Read them in order the first time.
 
 | Page | What it covers |
 |---|---|
@@ -15,10 +15,10 @@ Start here if you want to build mods with UIXL. The pages build on each other; r
 | [Concepts](modding/02-concepts.md) | The game's UI files, classes and copies, hooks, the base, the build at game start, the output mod, the runtime |
 | [YAML format](modding/03-yaml-format.md) | Files and documents, `$code`, `swf`, `class`, `access`, `texture`, `$requires`, `$incompatible`, `$if`, `$after` |
 | [Hooks](modding/04-hooks.md) | `!before`, `!after`, `!wrap`, `!replace`, `!add`; getters, setters, static methods, constructors, `override`; hooks inside a method |
-| [Writing AS3](modding/05-writing-as3.md) | Game objects untyped, `Access`, `State`, `Frame`, `Log`, text, errors |
+| [Writing AS3](modding/05-writing-as3.md) | A mod's class, game objects, time instead of frames, which runtime class to use, text, errors, compiling |
 | [WitcherScript](modding/06-witcherscript.md) | `Data.bind`, `!add`, `Data.call`, annotations, a round trip |
 | [Graphics and textures](modding/07-graphics-and-textures.md) | Symbols from the mod's `.swf`, replacing the game's textures |
-| [Your own elements](modding/08-own-elements.md) | `Pixel`, `Place`, `Screen`, `Input`, `Control`, `Focus`, `Text`, `style.Game` |
+| [The runtime](modding/08-runtime.md) | For looking up: how each class of the runtime works, with all its functions and options |
 | [Load order and compatibility](modding/09-load-order-and-compatibility.md) | Chains, conflicts, `mods.settings`, whole-file mods, classes in several files, game updates |
 | [Report and console](modding/10-report-and-console.md) | The report, the TW3SE log, console commands, changes while the game runs, settings, crashes |
 | [Command-line tool](modding/11-cli.md) | Every `uixl-cli` command, with examples |
@@ -29,7 +29,7 @@ Start here if you want to build mods with UIXL. The pages build on each other; r
 
 ## For authors of classic UI mods
 
-For modders who made UI mods that replace whole `.redswf` files, and for Flash developers new to the game. Read
+For modders who made UI mods that replace whole `.redswf` files and for Flash developers new to the game. Read
 [Getting started](modding/01-getting-started.md) first.
 
 | Page | What it covers |
@@ -54,7 +54,7 @@ How UIXL works inside, for anyone who wants to change or improve the code.
 ## Outside this documentation
 
 - The script extender UIXL runs on: [TW3SE](https://www.nexusmods.com/witcher3/mods/13837).
-- The same approach for items, abilities, recipes, and loot: [ItemXL](https://github.com/ShiftingPixel/TW3-ItemXL).
+- The same approach for items, abilities, recipes and loot: [ItemXL](https://github.com/ShiftingPixel/TW3-ItemXL).
 - Reading and compiling ActionScript: [JPEXS FFDec](https://github.com/jindrapetrik/jpexs-decompiler).
 - The ActionScript 3 language and the Flash API: Adobe's ActionScript 3.0 reference; the AVM2 overview for the
   bytecode.

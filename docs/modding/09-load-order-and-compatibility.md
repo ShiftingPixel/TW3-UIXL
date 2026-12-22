@@ -7,14 +7,15 @@ manager, what happens when two mods cannot work together, and what happens after
 ## The load order
 
 When two mods change the same thing, their order decides. UIXL starts from the game's load order, so the result matches
-what players expect from their mod order. UIXL reads the order; it never writes or changes it.
+what players expect from their mod order. UIXL reads the order. It never writes or changes it.
 
 - Only folders whose names start with `mod` are mods. A mod manager that disables a mod by renaming it (`~modFoo`)
-  takes it out, and so does any other name (`_modFoo`). A bundle without a `metadata.store` next to it is not read.
+  disables it for UIXL too. The same goes for any other name that does not start with `mod` (`_modFoo`). A bundle
+  without a `metadata.store` next to it is not read.
 - Mods with a section in `mods.settings` (`Documents\The Witcher 3\mods.settings`) come first. `Enabled=0` or
-  `Enabled=false` leaves out this mod.
+  `Enabled=false` leaves out the mod.
 - Among them, a lower `Priority` comes first when both mods have one; otherwise the folder names decide. A
-  section without a valid `Priority` (none, or a negative number) still counts as listed.
+  section without a valid `Priority` (none or a negative number) still counts as listed.
 - Mods without a section follow, sorted by folder name, as the game does without `mods.settings`.
 
 These rules come from [Smooth UI Remastered](https://github.com/exscape/SmoothUIRemastered), used with the author's
@@ -22,17 +23,17 @@ permission.
 
 UIXL reads `mods.settings` the way the game does: only the keys spelled `Enabled` and `Priority` count; when a
 section appears twice, its first values count; and the game stops reading the file at a line it cannot parse (a
-header without `]` or with a space in the name, a line starting with `=`, or text before the first header), so
+header without `]` or with a space in the name, a line starting with `=` or text before the first header), so
 the game ignores everything below such a line. UIXL does the same, and the report warns so that you can fix
 the line.
 
-In the game's order, the mod at the **top** of the list wins: the lowest `Priority`, or the first folder name. The
+In the game's order, the mod at the **top** of the list wins: the lowest `Priority` or the first folder name. The
 game reads it first, and a file it brings hides the same file of every mod below it.
 
 UIXL turns this list around and applies the mods from the bottom up, so the mod that wins in the game is applied
 **last** and wins in UIXL too. `$after` works in this order of applying: `$after: [modX]` in a mod's YAML makes UIXL
 apply the mod after modX, so it wins over modX, whatever their places in the game's list. It is the tool for a mod
-that builds on another one: a patch, an addon, or the outer of two wraps that share data. It changes only UIXL's
+that builds on another one: a patch, an addon or the outer of two wraps that share data. It changes only UIXL's
 order, not the game's `mods.settings`.
 
 The report prints the result at the top, winner first: "mods with UIXL files, chain order (winner first)". Each
@@ -51,10 +52,9 @@ The game has to read UIXL's result (`Mods\mod00000_UIXL`) instead of the files i
 | 3 | `mod0000_MergedFiles` | Script Merger |
 | 4+ | every other mod | |
 
-- **Script Merger:** use it as usual. It merges scripts, not UI files, and UIXL does not read `mod0000_MergedFiles`.
-- **TW3SE's loose files:** they come before UIXL's result. Do not put UI files there: the game would read them instead
-  of the hooked ones.
-
+- **Script Merger** can be used as usual. It merges scripts, not UI files. UIXL does not read `mod0000_MergedFiles`.
+- **TW3SE's loose files** come before UIXL's result. Do not put UI files there, because the game would read them
+  instead of the hooked ones.
 
 This order is enough when no mod is listed in `mods.settings`. But a mod that **is** listed comes before the mods that
 are not. When such a mod replaces a UI file that UIXL writes and `mod00000_UIXL` is not listed before it, the game reads
@@ -68,7 +68,7 @@ before mod00000_UIXL: the game reads that mod's file, not UIXL's result. ...
 When a listed mod with the same file has no valid `Priority`, it is not known which of the two the game reads, and the
 report warns as well.
 
-UIXL does not change `mods.settings`. The fix is an entry for the output mod with a `Priority` below every other mod's,
+UIXL does not change `mods.settings`. The fix is an entry for the output mod with a `Priority` below every other mod's
 and a `Priority` for every mod listed there:
 
 ```
@@ -78,8 +78,8 @@ Priority=0
 ```
 
 A mod manager that writes `mods.settings` itself must give `mod00000_UIXL` the same place. At the very first start the
-output mod does not exist yet, so the mod manager cannot list it: close the game once after the first start, check the
-load order, and start the game again.
+output mod does not exist yet, so the mod manager cannot list it. Close the game once after the first start, check the
+load order and start the game again.
 
 ## With and without a mod manager
 
@@ -90,12 +90,12 @@ UIXL needs nothing from a mod manager. It reads what the game itself sees when i
   Nothing else is needed.
 - **A mod manager that copies or links the mods into `<game>\Mods`** works the same way: UIXL sees the deployed
   folders.
-- **A mod manager with a virtual file system** shows the game, and UIXL with it, a `Mods` folder put together from
-  its mods. UIXL reads that folder like a real one. Where the files UIXL writes end up is up to the manager; they
-  must be there again at the next start, or UIXL builds them again.
+- **A mod manager with a virtual file system** shows the game and UIXL a `Mods` folder put together from its mods. UIXL
+  reads that folder like a real one. Where the files UIXL writes end up is up to the manager. They must be there again
+  at the next start, or UIXL builds them again.
 
 In every case the game has to read `mod00000_UIXL` before the mods it was built from (above). Reading through a
-virtual file system can be slow; see [Changes while the game runs](10-report-and-console.md#changes-while-the-game-runs).
+virtual file system can be slow. See [Changes while the game runs](10-report-and-console.md#changes-while-the-game-runs).
 
 ## Mods that hook the same method
 
@@ -118,16 +118,16 @@ B !after
 ```
 
 Two mods can use this on purpose. `modItemValue` works out a value for an item tooltip, and `modShowValue` shows
-it; both wrap `populateItemData`. `modItemValue` says `$after: [modShowValue]`, so its wrap is the outer one: it
-computes the value, puts it into the tooltip's data, and calls `original`. That runs the inner wrap of
+it. Both wrap `populateItemData`. `modItemValue` says `$after: [modShowValue]`, so its wrap is the outer one: it
+computes the value, puts it into the tooltip's data and calls `original`. That runs the inner wrap of
 `modShowValue`, which finds the value there.
 
-Only one `!replace` per method can run: two mods that replace the same method are a **conflict**, and the report
+Only one `!replace` per method can run. Two mods that replace the same method are a **conflict**, and the report
 names the winner. The other mods' `!before`, `!after` and `!wrap` still run around it. Prefer `!wrap`, which
 combines.
 
 Hooks inside a method combine the same way. Two mods setting one constant to different values (`!set`) are a
-conflict; the first in the load order wins.
+conflict. The first in the load order wins.
 
 ## Mods that replace whole files
 
@@ -156,7 +156,7 @@ quietly when something is missing ([Writing AS3](05-writing-as3.md#game-objects)
 
 ## Classes in several files
 
-Each UI file has its own copy of the classes it uses. A hook under one file name changes only that file's copy; the
+Each UI file has its own copy of the classes it uses. A hook under one file name changes only that file's copy. The
 report warns when the class is defined in other files too:
 
 ```
@@ -172,11 +172,11 @@ class should change everywhere, put it under `"*"` ([YAML format](03-yaml-format
 UIXL combines what it can. Where two mods still exclude each other, it says so in two ways:
 
 - **Two `!replace` on one method** are a conflict ([above](#mods-that-hook-the-same-method)). The report names both
-  mods and the winner; the notice after loading a save counts the conflicts.
+  mods and the winner. The notice after loading a save counts the conflicts.
 - **An author who knows that their mod does not work with another one** writes
   [`$incompatible: [modOther]`](03-yaml-format.md#incompatible). When both are installed, the mod is left out, and the
-  notice in the game names both mods: "UIXL: modMyMod does not work with modOther and is left out; remove or disable
-  one of them."
+  notice in the game names both mods: "UIXL: modMyMod does not work with modOther and is left out. Remove or disable one
+  of them."
 
 ## mod.io
 
@@ -185,10 +185,10 @@ The report warns.
 
 ## Game updates
 
-UIXL keeps a fingerprint of every hooked method (`uixl.fingerprints` in the output). When a patch, or a new version of
-a whole-file mod, changes one, the report warns and names the mods whose hooks to check. A hook on a method that no
-longer exists is an error: that mod is left out of the build with all its hooks (the report lists it under "left
-out"), the other mods still go in.
+UIXL keeps a fingerprint of every hooked method (`uixl.fingerprints` in the output). When a patch or a new version of a
+whole-file mod changes one, the report warns and names the mods whose hooks to check. A hook on a method that no longer
+exists is an error. That mod is left out of the build with all its hooks (the report lists it under "left out"), the
+other mods still go in.
 
 Hooks on whole methods survive most updates. Hooks inside a method (`call`, `const`, `read`, `write`) depend on the
 method's insides and break more easily ([Hooks](04-hooks.md#inside-a-method-only-when-nothing-else-will-do)).

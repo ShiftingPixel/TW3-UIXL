@@ -109,13 +109,8 @@ std::map<std::string, std::string> class_files(const std::string& dir) {
 
 // runs a program, waits; its stdout and stderr together
 int run_program(const std::string& exe, const std::vector<std::string>& args, std::string& output) {
-    auto widen = [](const std::string& s) {
-        std::wstring w(MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), nullptr, 0), 0);
-        MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), &w[0], (int)w.size());
-        return w;
-    };
-    std::wstring cmd = L"\"" + widen(exe) + L"\"";
-    for (auto& a : args) cmd += L" \"" + widen(a) + L"\"";
+    std::wstring cmd = L"\"" + to_wide(exe) + L"\"";
+    for (auto& a : args) cmd += L" \"" + to_wide(a) + L"\"";
     SECURITY_ATTRIBUTES sa{sizeof sa, nullptr, TRUE};
     HANDLE rd, wr;
     if (!CreatePipe(&rd, &wr, &sa, 0)) return -1;
@@ -144,81 +139,6 @@ int run_program(const std::string& exe, const std::vector<std::string>& args, st
     return (int)code;
 }
 
-std::string class_name_of(const Abc& abc, const AbcScript& sc, const AbcTrait& t) {
-    (void)sc;
-    return abc.full_name_of(abc.instances[t.index].name);
-}
-
-// After the runtime's scripts are left out, the code of its classes (compiled along so the mod's code can use them)
-// is still in the ABC, though nothing can run it: their classes are never defined here, the real ones come from UIXL.
-// Every method that the kept scripts cannot reach (script init, the classes they define, closures made by
-// newfunction) gets the shortest body, returnvoid. Indices stay as they are; the method entries stay.
-// Returns how many bodies were emptied.
-size_t empty_unreached(Abc& abc, std::string& error) {
-    std::vector<char> reach(abc.methods.size(), 0);
-    std::vector<uint32_t> todo;
-    auto add = [&](uint32_t m) {
-        if (m < reach.size() && !reach[m]) { reach[m] = 1; todo.push_back(m); }
-    };
-    std::vector<char> cls_done(abc.instances.size(), 0);
-    std::function<void(const std::vector<AbcTrait>&)> traits = [&](const std::vector<AbcTrait>& ts) {
-        for (auto& t : ts) {
-            if (t.kind == ABC_METHOD || t.kind == ABC_GETTER || t.kind == ABC_SETTER || t.kind == ABC_FUNCTION) add(t.index);
-            else if (t.kind == ABC_CLASS && t.index < abc.instances.size() && !cls_done[t.index]) {
-                cls_done[t.index] = 1;
-                add(abc.instances[t.index].iinit);
-                add(abc.classes[t.index].cinit);
-                traits(abc.instances[t.index].traits);
-                traits(abc.classes[t.index].traits);
-            }
-        }
-    };
-    for (auto& sc : abc.scripts) {
-        add(sc.init);
-        traits(sc.traits);
-    }
-    std::vector<int> body_of(abc.methods.size(), -1);
-    for (size_t i = 0; i < abc.bodies.size(); i++)
-        if (abc.bodies[i].method < body_of.size()) body_of[abc.bodies[i].method] = (int)i;
-    while (!todo.empty()) {
-        uint32_t m = todo.back();
-        todo.pop_back();
-        if (body_of[m] < 0) continue;
-        const AbcBody& b = abc.bodies[body_of[m]];
-        std::vector<AbcInstr> code;
-        if (!abc_decode(b.code, code, error)) return (size_t)-1;
-        for (auto& in : code) {
-            if (in.op == 0x40 && !in.args.empty()) add((uint32_t)in.args[0]);   // newfunction
-            if (in.op == 0x58 && !in.args.empty()) {                            // newclass
-                uint32_t c = (uint32_t)in.args[0];
-                if (c < abc.instances.size()) {
-                    AbcTrait t;
-                    t.kind = ABC_CLASS;
-                    t.index = c;
-                    traits({t});
-                }
-            }
-        }
-    }
-    // the trait lists of classes no kept script defines are never read either
-    for (size_t c = 0; c < abc.instances.size(); c++)
-        if (!cls_done[c]) {
-            abc.instances[c].traits.clear();
-            abc.classes[c].traits.clear();
-        }
-    size_t emptied = 0;
-    for (auto& b : abc.bodies) {
-        if (b.method >= reach.size() || reach[b.method]) continue;
-        b.code = Bytes{0x47};   // returnvoid
-        b.exceptions.clear();
-        b.traits.clear();
-        b.max_stack = 0;
-        b.max_scope = b.init_scope;
-        emptied++;
-    }
-    return emptied;
-}
-
 // AS3's reserved words, which cannot name a package; with contextual, also the words reserved only in some places
 // (get, set, static, ...), which new avoids too
 bool as3_reserved(const std::string& w, bool contextual) {
@@ -232,10 +152,27 @@ bool as3_reserved(const std::string& w, bool contextual) {
     return reserved.count(w) || (contextual && context.count(w));
 }
 
+// The runtime version that has everything the mod's code names: its classes of the package uixl, and for each of those
+// the members whose names occur in the code. A member name of something else counts too: rather one version too high.
+int runtime_for(const Abc& mod) {
+    std::set<std::string> classes, names;
+    for (uint32_t i = 1; i < mod.multinames.size(); i++) {
+        classes.insert(mod.full_name_of(i));
+        names.insert(mod.name_of(i));
+    }
+    int need = 1;
+    for (auto& kv : runtime_api()) {
+        size_t dot = kv.first.rfind('.');
+        bool uses = classes.count(kv.first) || (classes.count(kv.first.substr(0, dot)) && names.count(kv.first.substr(dot + 1)));
+        if (uses) need = std::max(need, kv.second);
+    }
+    return need;
+}
+
 }  // namespace
 
-bool compile_mod(const std::string& source, const std::string& ffdec, const std::string& out_swf, std::string& error,
-                 std::string& ffdec_output) {
+bool compile_mod(const std::string& source, const std::string& ffdec, const std::string& out_swf, int& runtime_needed,
+                 std::string& error, std::string& ffdec_output) {
     auto own = class_files(source);
     if (own.empty()) { error = "no .as files in " + source; return false; }
     std::map<std::string, std::string> runtime;   // class -> text
@@ -355,9 +292,8 @@ bool compile_mod(const std::string& source, const std::string& ffdec, const std:
         std::set_difference(names.begin(), names.end(), defined.begin(), defined.end(), std::back_inserter(missing));
         std::set_difference(defined.begin(), defined.end(), names.begin(), names.end(), std::back_inserter(extra));
         if (missing.empty()) {   // all files compiled as named: a file has a second public class
-            error = "a file holds only one public class, named like the file; also defined:";
-            for (auto& n : extra) error += " " + n;
-            error += " (move it into a file of its own, or make it a class after the package block)";
+            error = "a file holds only one public class, named like the file. Also defined: " + join(extra, " ") +
+                    " (move it into a file of its own, or make it a class after the package block)";
             return false;
         }
         error = "the package and class in a file must match its path below the source folder, case included:";
@@ -366,33 +302,44 @@ bool compile_mod(const std::string& source, const std::string& ffdec, const std:
             std::replace(rel.begin(), rel.end(), '.', '\\');
             error += " " + rel + ".as does not define " + n + ";";
         }
-        if (!extra.empty()) {
-            error += " defined instead:";
-            for (auto& n : extra) error += " " + n;
-        }
+        if (!extra.empty()) error += " defined instead: " + join(extra, " ");
         return false;
     }
     if (!stubs.empty()) {
-        error = "compile errors";
-        if (!stubs.empty()) {
-            error += " in";
-            for (auto& n : stubs) error += " " + n;
-        }
+        error = "compile errors in " + join(stubs, " ");
+        if (!severe) error += " (FFDec gave no reason)";
         return false;
     }
-    // leave out the scripts that define the runtime's classes (their class entries stay, never defined here)
+    // FFDec defines an internal class in the package's internal namespace, but looks it up in the public one where
+    // its static members are used (Error #1065 in the game): those names get the namespace of the class
+    for (auto& in : abc.instances) {
+        if (abc.ns_kind_of(in.name) != ABC_PACKAGE_INTERNAL_NS) continue;
+        const std::string name = abc.full_name_of(in.name);
+        const uint32_t ns = abc.multinames[in.name].ns;
+        for (uint32_t i = 1; i < abc.multinames.size(); i++)
+            if (abc.ns_kind_of(i) == ABC_PACKAGE_NS && abc.full_name_of(i) == name) abc.multinames[i].ns = ns;
+    }
+    // leave out the scripts that define the runtime's classes, and with them everything of the runtime: the mod's code
+    // keeps only the names of what it uses, and at run time they resolve to the runtime block UIXL adds to the file
     std::vector<AbcScript> kept;
     for (auto& sc : abc.scripts) {
         bool rt = false, mine = false;
         for (auto& t : sc.traits)
-            if (t.kind == ABC_CLASS) (runtime.count(class_name_of(abc, sc, t)) ? rt : mine) = true;
+            if (t.kind == ABC_CLASS) (runtime.count(abc.full_name_of(abc.instances[t.index].name)) ? rt : mine) = true;
         if (rt && mine) { error = "a script defines the mod's and UIXL's classes together"; return false; }
         if (!rt) kept.push_back(sc);
     }
     abc.scripts = kept;
-    if (empty_unreached(abc, error) == (size_t)-1) { error = "FFDec's output: " + error; return false; }
+    Abc mod;
+    if (!abc_prune(abc, mod, error)) { error = "FFDec's output: " + error; return false; }
+    if (!runtime_needed) runtime_needed = runtime_for(mod);
+    if (runtime_needed > RUNTIME_UNMARKED) {
+        std::string mark = RUNTIME_MARK + std::to_string(runtime_needed);
+        size_t dot = mark.rfind('.');
+        mod.qname(mod.ns(ABC_PACKAGE_NS, mark.substr(0, dot)), mark.substr(dot + 1));
+    }
     std::string block = fs::u8path(out_swf).stem().u8string();
-    Bytes swf = swf_with_abcs({DoAbc{1, block, abc.write()}});
+    Bytes swf = swf_with_abcs({DoAbc{1, block, mod.write()}});
     if (!write_file(out_swf, swf.data(), swf.size())) { error = "cannot write " + out_swf; return false; }
     return true;
 }
@@ -426,8 +373,7 @@ std::string default_return(const std::string& type) {
 
 bool new_hook(const NewHook& h, const Abc* abc, int cls, std::vector<std::string>& written, std::string& note,
               std::string& error) {
-    static const std::set<std::string> kinds = {"before", "after", "wrap", "replace", "add", "filter", "set"};
-    if (!kinds.count(h.kind)) { error = "kind " + h.kind + ": before, after, wrap, replace, add, filter or set"; return false; }
+    if (!yaml_tag_known(h.kind)) { error = "kind " + h.kind + ": before, after, wrap, replace, add, filter or set"; return false; }
     // a place inside a method ("configUI call dispatchEvent", "configUI read SPEED", "configUI const 30")
     InnerKey ik;
     bool inner = parse_inner_key(h.method, ik);

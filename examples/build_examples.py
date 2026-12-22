@@ -1,6 +1,6 @@
-r"""Builds the example mods: compiles each one's src into its uixl\*.swf, makes the symbol and the texture of
-modUIXLExampleIcon, and checks all of them together against the game (uixl-cli check). Needs FFDec (local_paths.json)
-and the game (the texture is exported from it).
+r"""Builds the example mods: compiles each one's src into its uixl\*.swf, adds the clock's symbol, exports and tints the
+moonlight example's textures, and builds all of them together against the game (uixl-cli build). Needs FFDec
+(local_paths.json) and the game.
 
     py examples\build_examples.py
 
@@ -19,14 +19,14 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 from tools import as3build, paths  # noqa: E402
-from test_graphics import edit_text, font, place, rect_shape, swf, symbols, tag, doabc  # noqa: E402
+from test_graphics import place, rect_shape, swf, symbols, tag, doabc  # noqa: E402
 
 CODE_ONLY = [("modUIXLExampleQuickSave", "quicksave.swf"),
              ("modUIXLExampleLootValue", "lootvalue.swf"), ("modUIXLExampleGoodLoot", "goodloot.swf"),
              ("modUIXLExampleGwentRows", "gwentrows.swf"), ("modUIXLExampleKeys", "keys.swf")]
 CLOCK = "modUIXLExampleClock"
 MOON = "modUIXLExampleMoonlight"
-# the meditation clock's pictures (_i1 also has the day phases, and the button icons): exported from the game, tinted, written as the mod's own
+# the meditation clock's pictures (_i1 also has the day phases and the button icons)
 MOON_FILE = "panel_meditation_clock"
 # without the {...} of the game's export, which changes with a patch: the build matches the names without it
 MOON_TEXTURES = ["panel-meditation-clock_i1.dds", "panel-meditation-clock_i11.dds", "panel-meditation-clock_ifd.dds",
@@ -35,10 +35,6 @@ MOON_TEXTURES = ["panel-meditation-clock_i1.dds", "panel-meditation-clock_i11.dd
 
 def compile_code(mod: str, out_name: str) -> None:
     out = os.path.join(HERE, mod, "uixl", out_name)
-    key = as3build.sources_hash(os.path.join(HERE, mod, "src")) + as3build.sources_hash(os.path.join(ROOT, "runtime", "src"))
-    stamp = out + ".hash"   # FFDec (Java, seconds per mod) only when the sources or the runtime changed
-    if os.path.isfile(out) and os.path.isfile(stamp) and open(stamp).read() == key:
-        return
     r = subprocess.run([paths.CLI, "compile", os.path.join(HERE, mod, "src"), out, "--ffdec", paths.FFDEC],
                        capture_output=True, text=True, errors="replace")
     if r.returncode:
@@ -54,7 +50,7 @@ def clock_swf(abc: bytes) -> bytes:
 
 
 def build_clock() -> None:
-    abc = as3build.compile_folder(os.path.join(HERE, CLOCK, "src"), paths.FFDEC, os.path.join(ROOT, "runtime", "src"))
+    abc = as3build.compile_mod(os.path.join(HERE, CLOCK, "src"), paths.FFDEC)
     with open(os.path.join(HERE, CLOCK, "uixl", "clock.swf"), "wb") as f:
         f.write(clock_swf(abc))
 

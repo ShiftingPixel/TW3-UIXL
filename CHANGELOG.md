@@ -1,5 +1,39 @@
 # Changelog
 
+## 1.2.0
+
+- The runtime is now version 3, with the following new functions and improvements:
+- `uixl.Frame.after` calls a function after a given time and `uixl.Frame.until` on every frame for a given time, independent of the frame rate
+- `uixl.Frame.work` splits a long task over several frames, so that the game does not stutter
+- `uixl.KeyHints` shows a mod's own button prompts at the bottom of a menu, in addition to the menu's or instead of them
+- `uixl.Focus` keeps its keys (A, Enter, Space, B, Escape) from the rest of the menu until they are let go, and the menu's button prompts for them disappear. With `keys` and `onKey` more keys can be added
+- `uixl.Focus`: the right stick treats a mod's buttons as a section of the menu, both from the list into them and back. `sections` turns directions off
+- `uixl.Focus`: the buttons give up the focus when the mouse moves onto the menu's lists
+- `uixl.TextEntry` now works with the input methods of Windows for Chinese, Japanese and Korean as well as with voice typing (Win+H). Mods benefit from that automatically. The option `list` sets the look of the list of words
+- `uixl.Input.read` also returns the direction of the right stick (`stick`)
+- `uixl.TextEntry`: X (Square) on the gamepad deletes the last character, faster while it is held. The option `onKey` gives the mod the other gamepad buttons as well as up and down of the keyboard
+- `uixl.Place.follow` can now follow several elements at once. With `onScreen` the element always stays on the screen. For example, it is placed above the followed one when there is no room below
+- `uixl.Pixel.keep` (and with it every `uixl.Control`) and `uixl.Text.fit` are faster
+- A mod now says which runtime version it needs and runs with every UIXL that has this version or a newer one. `uixl-cli compile` finds out the required version or takes it from `--runtime <n>`
+- When a mod needs a newer UIXL, the notice in the game names it and suggests updating UIXL
+- `uixl-cli compile` leaves nothing of UIXL's runtime in a mod's `.swf`. The files are much smaller and stay the same when you compile them with a newer UIXL. Mods that are already compiled still work
+- `uixl-cli compile` says so when FFDec gives no reason for a compile error
+- `uixl-cli check` and `uixl-cli build` also use the game folder from `local_paths.json`, like the other commands
+- Clearer wording in some messages of the report, the log and the console
+- `uixl.Control`: a mouse that lies still over a button no longer highlights it while the player uses the gamepad or moves the focus with the keyboard
+- `uixl.TextEntry` and `uixl.Input.capture`: a key that is already held down when the typing begins is no longer repeated by the game afterwards
+- `uixl.Place.follow`: an element inside a hidden parent no longer counts as shown
+- Replaced textures no longer have ragged edges, and `uixl-cli textures --export` writes clean images now.
+- `uixl.Pixel` no longer fails with an element that the game has turned in 3D
+- After a popup is closed, the menu below shows its own button prompts again
+- `uixl-cli compile`: an `internal` class of a mod is found in the game. Before, using its static members failed there with Error #1065
+- `$after`: several mods in a chain, each after another, are now always put in the right order. Before, long chains could be reported as contradicting each other
+- YAML: a text written as a block (`|` or `>`) keeps its blank lines and everything after a `#`
+- `uixl-cli` also finds the game when the path of its folder has characters outside the Windows language of the computer
+- `uixl-cli check` no longer counts errors and conflicts of another mod whose name begins like that of the checked mod
+- `/uixl rebuild` can no longer disturb the watching for changes, which runs at the same time
+- Docs: a new page about every class of the runtime with all its functions and options (The runtime, replacing Your own elements), how a mod stays independent of the frame rate (Writing AS3), which UIXL version a mod needs, how to change the runtime without breaking existing mods, why AI tools should use the runtime, and clearer wording in many places
+
 ## 1.1.1
 
 - `uixl.TextEntry`: the key that opens the game's console can no longer open it while the player types

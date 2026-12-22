@@ -15,11 +15,6 @@ namespace {
 
 uint16_t rd16(const uint8_t* p) { return (uint16_t)(p[0] | p[1] << 8); }
 
-int def_id(const SwfTag& t) {   // swf_character_id, and DefineBinaryData
-    if (t.code == 87) return t.payload.size() >= 2 ? rd16(t.payload.data()) : -1;
-    return swf_character_id(t);
-}
-
 // bit reader over a payload (SWF bit fields: high bit first; byte fields little endian)
 struct Bits {
     const Bytes& b;
@@ -119,7 +114,7 @@ void style_arrays(Bits& r, int shape, std::vector<size_t>& refs) {
 }
 
 // DefineShape 1-4: the offsets of bitmap ids in its fill styles
-void shape_refs(const Bytes& p, int shape, std::vector<size_t>& refs, Bits& r) {
+void shape_refs(int shape, std::vector<size_t>& refs, Bits& r) {
     r.skip(2);
     rect(r);
     if (shape == 4) { rect(r); r.skip(1); }
@@ -151,7 +146,6 @@ void shape_refs(const Bytes& p, int shape, std::vector<size_t>& refs, Bits& r) {
             line_bits = (int)r.ub(4);
         }
     }
-    (void)p;
 }
 
 // DefineText 1-2: the offsets of font ids
@@ -197,10 +191,10 @@ bool graphic_refs(const SwfTag& t, std::vector<size_t>& refs, std::string& error
     const Bytes& p = t.payload;
     Bits r(p);
     switch (t.code) {
-        case 2: shape_refs(p, 1, refs, r); break;
-        case 22: shape_refs(p, 2, refs, r); break;
-        case 32: shape_refs(p, 3, refs, r); break;
-        case 83: shape_refs(p, 4, refs, r); break;
+        case 2: shape_refs(1, refs, r); break;
+        case 22: shape_refs(2, refs, r); break;
+        case 32: shape_refs(3, refs, r); break;
+        case 83: shape_refs(4, refs, r); break;
         case 11: text_refs(1, refs, r); break;
         case 33: text_refs(2, refs, r); break;
         case 7: button_refs(1, refs, r); break;
@@ -257,7 +251,7 @@ bool mod_graphics(const Swf& s, std::vector<SwfTag>& out, std::string& error) {
             size_t name = t.payload[4];
             if (t.payload.size() < 7 + name || rd16(t.payload.data() + 5 + name) != 0) {
                 error = "the .swf embeds a font (character " + std::to_string(rd16(t.payload.data())) +
-                        "); use the game's fonts by name ($NormalFont, $BoldFont, ...) instead";
+                        "). Use the game's fonts by name ($NormalFont, $BoldFont, ...) instead";
                 return false;
             }
         }
@@ -281,7 +275,7 @@ bool remap_graphics(std::vector<SwfTag>& tags, uint32_t& next, std::vector<std::
                     std::vector<std::pair<uint16_t, std::string>>& exports, std::string& error) {
     std::map<uint16_t, uint16_t> map;
     for (auto& t : tags) {
-        int id = def_id(t);
+        int id = swf_character_id(t);
         if (id < 0) continue;
         if (next > 0xFFFF) { error = "more than 65535 characters in the file"; return false; }
         map[(uint16_t)id] = (uint16_t)next++;
@@ -320,7 +314,7 @@ bool remap_graphics(std::vector<SwfTag>& tags, uint32_t& next, std::vector<std::
                 if (!rewrite(c)) return false;
         } else {
             if (!rewrite(t)) return false;
-            int id = def_id(t);
+            int id = swf_character_id(t);
             if (id >= 0) {
                 uint16_t neu = map[(uint16_t)id];
                 t.payload[0] = neu & 0xFF;

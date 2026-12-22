@@ -1,5 +1,8 @@
 """The two mods whose code the automatic tests hook into the game's files: tests/mods/modHookA and modHookB.
 
+modHookA.abc and modHookB.abc were compiled by uixl-cli 1.1.1, which left entries of every runtime class in a mod: the
+tests that use them also check that such mods still load. Compile them again only when their code has to change.
+
 <mod>/src is the code, <mod>/uixl/hooks.yaml a UIXL file for it, and tests/mods/<mod>.abc the compiled code. The .abc
 files are in git, so only a change to the code needs FFDec:
 
@@ -55,7 +58,7 @@ def check() -> list[str]:
 if __name__ == "__main__":
     for m in (A, B):
         with open(abc(m), "wb") as f:
-            f.write(as3build.compile_folder(src(m), paths.FFDEC, os.path.join(ROOT, "runtime", "src")))
+            f.write(as3build.compile_mod(src(m), paths.FFDEC))
     with open(HASHES, "w", encoding="utf-8", newline="\n") as f:
         f.write(hashes())
     print("compiled", A, B)

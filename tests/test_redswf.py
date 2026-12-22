@@ -1,35 +1,26 @@
-"""The .redswf container.
-
-roundtrip  uixl-cli roundtrip-redswf over every .redswf of the game: the container, the SWF, its tags
-pack       unpack, then pack into the same file: Python's zlib must read the compressed SWF uixl-cli writes, and give
-           the same body as the uncompressed one
-"""
+"""UIXL's formats against every UI file of the game: container, SWF, tags and ABC read and written again byte for byte,
+code inserted before every return, and the compressed SWF read by Python's zlib."""
+import glob
 import os
+import re
 import struct
-import subprocess
-import sys
 import threading
 import zlib
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, ".."))
-from tools import paths  # noqa: E402
+import hookmods
+from cli import cli, missing, paths
 
 SAMPLE = r"gameplay\gui_new\swf\hud\hud.redswf"
 
 
-def run(*args) -> subprocess.CompletedProcess:
-    return subprocess.run([paths.CLI, *args], capture_output=True, text=True)
-
-
-def roundtrip() -> tuple[list[str], list[str]]:
-    """(problems, the summary lines: files, CR2W versions and signatures, tags)"""
-    if not paths.GAME:
-        return ["the game was not found (tools/paths.py)"], []
-    r = run("roundtrip-redswf", "--game", paths.GAME)
-    lines = r.stdout.strip().splitlines()
-    problems = [l for l in lines if l.startswith("FAIL")] or ([] if r.returncode == 0 else lines or [r.stderr])
-    return problems, [l for l in lines if not l.startswith("FAIL")]
+def run() -> tuple[list[str], str]:
+    r = cli("roundtrip-redswf", "--game", paths.GAME)
+    p = [l for l in r.stdout.splitlines() if l.startswith("FAIL")] or missing("roundtrip-redswf", r)
+    # ABC as FFDec writes it, and code before every return of the game: branches and exception ranges still hold
+    p += missing("roundtrip-abc", cli("roundtrip-abc", os.path.join(paths.ROOT, "runtime", "uixl.abc"), hookmods.abc(hookmods.A)))
+    p += missing("insert-check", cli("insert-check", "--mods", "none"), " 0 bad")
+    files = re.search(r"signatures \w+:(\d+)", r.stdout)
+    return p + pack(extract_sample()), f"{files.group(1) if files else '?'} UI files"
 
 
 def _swf_of(redswf: bytes) -> bytes:
@@ -42,28 +33,20 @@ def _swf_of(redswf: bytes) -> bytes:
     raise ValueError("no SWF")
 
 
-def pack(game_file: str) -> tuple[list[str], str]:
+def pack(game_file: str) -> list[str]:
+    """unpack, then pack into the same file: the compressed SWF has the same body as the uncompressed one"""
     work = os.path.join(paths.WORK, "redswf")
-    os.makedirs(work, exist_ok=True)
     fws, out = os.path.join(work, "a.swf"), os.path.join(work, "b.redswf")
-    problems = []
-    r = run("unpack", game_file, fws)
-    if r.returncode:
-        return [r.stderr.strip()], ""
-    r = run("pack", game_file, fws, out)
-    if r.returncode:
-        return [r.stderr.strip()], ""
+    p = missing("unpack", cli("unpack", game_file, fws)) or missing("pack", cli("pack", game_file, fws, out))
+    if p:
+        return p
     with open(fws, "rb") as f:
         plain = f.read()
     with open(out, "rb") as f:
         swf = _swf_of(f.read())
-    with open(game_file, "rb") as f:
-        game = _swf_of(f.read())
-    body = zlib.decompress(swf[8:])
-    if swf[:3] != b"CFX" or body != plain[8:] or swf[4:8] != plain[4:8]:
-        problems.append("the packed SWF does not decompress to the unpacked one")
-    note = f"CFX {len(swf)} bytes, game {len(game)}, zlib -9 {len(zlib.compress(plain[8:], 9)) + 8}"
-    return problems, note
+    if swf[:3] != b"CFX" or zlib.decompress(swf[8:]) != plain[8:] or swf[4:8] != plain[4:8]:
+        return ["the packed SWF does not decompress to the unpacked one"]
+    return []
 
 
 _sample_lock = threading.Lock()
@@ -81,7 +64,6 @@ def extract_sample() -> str:
 
 
 def _extract_sample() -> str:
-    import glob
     for bp in glob.glob(os.path.join(paths.GAME, "content", "**", "*.bundle"), recursive=True):
         with open(bp, "rb") as f:
             head = f.read(0x20)
@@ -109,16 +91,3 @@ def _extract_sample() -> str:
                     out.write(raw)
                 return p
     raise FileNotFoundError(SAMPLE)
-
-
-def loose_abc() -> tuple[list[str], str]:
-    """ABC files compiled by FFDec: Smooth UI's (third_party) and the runtime's, where they are there"""
-    import glob
-    files = glob.glob(os.path.join(HERE, "..", "third_party", "SmoothUIRemastered", "smoothui", "patcher", "fixes", "*.abc"))
-    files += glob.glob(os.path.join(HERE, "..", "runtime", "*.abc"))
-    files += glob.glob(os.path.join(HERE, "..", "proto", "*.abc"))
-    if not files:
-        return [], "skipped: no ABC files (third_party, runtime, proto)"
-    r = run("roundtrip-abc", *files)
-    lines = r.stdout.strip().splitlines()
-    return [l for l in lines if l.startswith("FAIL")], f"{len(files)} files"
