@@ -244,15 +244,29 @@ BuildResult build(const BuildOptions& opt) {
         }
         res.laps += "(" + std::to_string(read_now) + " of " + std::to_string(idx.files.size()) + " files read) ";
         lap("classes");
-        // UIXL's own hook: the glossary's frame leaves the keys alone that a menu in it takes (uixl.Input.frame).
-        // Only when a mod takes keys
+        // UIXL's own hooks, for mods that take keys: the glossary's frame leaves the keys alone that a menu in it takes
+        // (uixl.Input.frame), and in the popups such a mod hooks, the bar of button hints shows those of uixl.KeyHints
         const std::string FRAME = "red.game.witcher3.menus.glossary.GlossaryMainMenu";
-        bool captures = false;
-        for (auto& c : set.code) captures |= c.captures && !failed.count(c.mod);
-        if (captures)
-            for (auto& kv : idx.files)
-                if (kv.second.name() == "panel_glossary_main" && classes_of[kv.first].count(FRAME))
-                    set.hooks.push_back({kv.second.name(), FRAME, "configUI", "after", "UIXL", "uixl.Input.frame", "UIXL"});
+        const std::string BAR = "red.game.witcher3.menus.common_menu.ModuleInputFeedback";
+        std::set<std::string> takes_keys;
+        for (auto& c : set.code) if (c.captures && !failed.count(c.mod)) takes_keys.insert(c.mod);
+        const size_t of_mods = set.hooks.size();
+        for (auto& kv : idx.files) {
+            if (takes_keys.empty()) break;
+            const std::set<std::string>& cs = classes_of[kv.first];
+            if (kv.second.name() == "panel_glossary_main" && cs.count(FRAME))
+                set.hooks.push_back({kv.second.name(), FRAME, "configUI", "after", "UIXL", "uixl.Input.frame", "UIXL"});
+            if (!cs.count("red.core.CorePopup") || !cs.count(BAR)) continue;
+            bool hooked = false;
+            for (size_t i = 0; i < of_mods && !hooked; i++) {
+                const ModHook& h = set.hooks[i];
+                std::string e;
+                hooked = takes_keys.count(h.mod) && (h.swf == "*" ? cs.count(h.cls) > 0 : idx.find(h.swf, e) == &kv.second);
+            }
+            if (!hooked) continue;
+            set.hooks.push_back({kv.second.name(), BAR, "prepareButtonsList", "wrap", "UIXL", "uixl.KeyHints.barList", "UIXL"});
+            set.hooks.push_back({kv.second.name(), BAR, "activateButton", "wrap", "UIXL", "uixl.KeyHints.barAction", "UIXL"});
+        }
         std::set<std::pair<std::string, std::string>> told_elsewhere;   // (class, file)
         // every hook is checked, also those of a mod that already has an error: the report lists all at once
         for (size_t i = 0; i < set.hooks.size(); i++) {
@@ -287,7 +301,7 @@ BuildResult build(const BuildOptions& opt) {
             std::vector<std::string> others;
             for (auto& kv : classes_of)
                 if (kv.first != lower(f->depot) && kv.second.count(h.cls)) others.push_back(idx.files.at(kv.first).name());
-            if (!others.empty() && !h.cls.empty() && told_elsewhere.insert({h.cls, f->depot}).second)
+            if (!others.empty() && !h.cls.empty() && h.mod != "UIXL" && told_elsewhere.insert({h.cls, f->depot}).second)
                 warnings.push_back(h.where + ": " + h.cls + " is defined in " + std::to_string(others.size()) +
                                    " other file(s) too (first: " + others[0] + "). Only " + f->name() + "'s copy is "
                                    "hooked. Where another file's copy is used, the hook does not run. To hook "

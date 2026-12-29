@@ -15,6 +15,31 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 WORK = os.path.join(paths.WORK, "author")
 H = "red.game.witcher3.hud."
 BAD = "package mods.bad { public class Bad { public static function f():void { if ( } } }\n"
+UNKNOWN = """package mods.a { public class A { public static function f(self:Object):void {
+Tpyo.x(); trace(getTimer()); var g:Function = function():void { inClosure(); }; g(); } } }
+"""
+KNOWN = """package mods.a {
+import flash.display.Sprite;
+import flash.utils.getTimer;
+import other.Thing;
+import uixl.State;
+public class A extends Sprite {
+    private static var count:int = 1;
+    internal var own:int = 2;
+    public static function f(self:Object, ...rest):void {
+        var local:int = 1;
+        var g:Function = function(n:int):void { local += n + count; hidden(); trace(local, NaN, arguments.length); };
+        try { g(getTimer()); } catch (e:Error) { trace(e.message, isNaN(1), parseInt("1"), undefined); }
+        with (self) { member = 1; g = function():void { member = 2; }; }
+        g = function again(n:int):void { if (n > 0) again(n - 1); };
+        for each (var each1:Object in rest) { State.of(each1).x = Math.PI; }
+        trace(new Helper().v, Thing.x);
+    }
+    private static function hidden():void { }
+    public function show():void { own = 3; addChild(new Sprite()); stage.focus = null; var c:Class = A; trace(c, numChildren, name, constructor, hasOwnProperty("x")); }
+} }
+class Helper { public var v:int = 1; }
+"""
 NEEDS = [   # a mod's code, more options, the runtime version the mod needs
     ("Plain", "State.of(self).x = 1;", (), 1),
     ("Member", "Frame.after(null, 5, null);", (), 3),
@@ -26,6 +51,11 @@ REFUSED = [   # name, file, text, more options, what the error says
     ("silent", "mods/bad/Bad.as", BAD, ("--ffdec", os.path.join(WORK, "silent.bat")), ["FFDec gave no reason"]),
     ("own", "uixl/Hooks.as", "package uixl { public class Hooks { } }\n", (), ["package uixl"]),
     ("case", "mods/wrongcase/Wrong.as", "package mods.wrongCase\n{\n\tpublic class Wrong\n\t{\n\t}\n}\n", (), ["declares mods.wrongCase.Wrong"]),
+    ("unknown", "mods/a/A.as", UNKNOWN, (), ["mods.a.A.f: Tpyo is not defined", "mods.a.A.f: getTimer is not defined",
+                                             "mods.a.A.f: inClosure is not defined"]),
+    ("import", "mods/a/A.as", "package mods.a { public class A { public static function f():void { new B(); } } }\n", (),
+     ["mods.a.A.f: B is not defined (import mods.b.B is missing)"]),
+    ("base", "mods/a/A.as", "package mods.a { import other.Base; public class A extends Base { } }\n", (), ["base class other.Base"]),
     ("newer", "mods/a/A.as", "package mods.a { public class A { } }\n", ("--runtime", "99"), ["--runtime"]),
 ]
 
@@ -42,7 +72,7 @@ def abc_of(swf: str) -> abcfile.Abc:
 def run() -> tuple[list[str], str]:
     shutil.rmtree(WORK, ignore_errors=True)
     write(os.path.join(WORK, "silent.bat"), '@copy /y "%~2" "%~3" >nul\n')   # an FFDec that hands back the stub and says nothing
-    jobs = [only_its_own, internal_class, new_and_check, new_places, schema]
+    jobs = [only_its_own, internal_class, known_names, new_and_check, new_places, schema]
     jobs += [lambda n=n: needs(*n) for n in NEEDS] + [lambda r=r: refused(*r) for r in REFUSED]
     with ThreadPoolExecutor(max_workers=6) as pool:   # each has its own folder; FFDec takes most of the time
         return [x for p in pool.map(lambda job: job(), jobs) for x in p], "compile, runtime version, errors, new, check, schema"
@@ -76,6 +106,14 @@ def internal_class() -> list[str]:
     return [] if kinds == {abcfile.PACKAGE_INTERNAL_NS} else [f"an internal class: its name is in the namespaces {kinds}"]
 
 
+def known_names() -> list[str]:
+    """every way to use a name that is defined compiles; a class of another package is a warning"""
+    write(os.path.join(WORK, "known", "mods", "a", "A.as"), KNOWN)
+    r = compile_src(os.path.join(WORK, "known"), os.path.join(WORK, "known.swf"))
+    p = missing("compile known names", r, "warning: mods.a.A.f: other.Thing is not in the source folder")
+    return p + ([] if r.stdout.count("warning:") == 1 else ["compile known names: more than one warning: " + r.stdout])
+
+
 def needs(name: str, body: str, more: tuple, version: int) -> list[str]:
     folder = os.path.join(WORK, "needs" + name, "Mods", "mod" + name)
     swf = os.path.join(folder, "uixl", "x.swf")
@@ -101,6 +139,8 @@ def needs(name: str, body: str, more: tuple, version: int) -> list[str]:
 
 def refused(name: str, file: str, text: str, more: tuple, wanted: list[str]) -> list[str]:
     write(os.path.join(WORK, name, *file.split("/")), text)
+    if name == "import":
+        write(os.path.join(WORK, name, "mods", "b", "B.as"), "package mods.b { public class B { } }\n")
     return missing(f"compile, {name}", compile_src(os.path.join(WORK, name), os.path.join(WORK, name + ".swf"), *more), *wanted, code=1)
 
 

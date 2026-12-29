@@ -77,7 +77,7 @@ handles, and every runtime class with a comment on how a mod uses it.
 | `ImeChoices` | the list of words an input method offers during a text entry; internal, not for mods |
 | `Ticker` | the one frame listener that everything watching an element shares, such as `Pixel.keep` and `Place.follow` |
 | `Input`, `Control`, `Focus` | input and controls for a mod's own elements |
-| `KeyHints` | a mod's button hints in the bar at the bottom, through `uixl.ws` |
+| `KeyHints` | a mod's button hints in the bar at the bottom, through `uixl.ws`, or in a popup's own bar |
 | `style/Game` | the game's look, optional |
 
 ## Outside the sources

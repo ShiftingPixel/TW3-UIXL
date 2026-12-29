@@ -360,6 +360,7 @@ package rtest
 
 		private static function mouseTakesOver():void
 		{
+			InputManager.pad = false;
 			var menu:MovieClip = new MovieClip();
 			stage.addChildAt(menu, 0);
 			var module:Sprite = gameList().parent as Sprite;

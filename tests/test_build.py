@@ -9,9 +9,12 @@ import stat
 import subprocess
 import time
 
+import hookmods
 import test_cases
+import test_graphics
 import test_redswf
 from cli import cli, missing, pack_ui, paths, read, write
+from tools import as3build
 
 WORK = os.path.join(paths.WORK, "build")
 MODS, OUT = os.path.join(WORK, "Mods"), os.path.join(WORK, "out")
@@ -32,9 +35,9 @@ def run() -> tuple[list[str], str]:
     p = missing("the first build", build(), "files written: 1", "(base: the game)")
     if p:
         return p, ""
-    for part in (output, again, locked_files, base, every_file, script, no_hooks):
+    for part in (output, several_swfs, again, locked_files, base, every_file, popup_hints, script, no_hooks):
         p += part()
-    return p, "output, when to build again, the base, \"*\", locked and damaged files, uixl.ws"
+    return p, "output, several .swf of a mod, when to build again, the base, \"*\", locked and damaged files, uixl.ws"
 
 
 def output() -> list[str]:
@@ -44,6 +47,32 @@ def output() -> list[str]:
     p = missing("classes of the output", cli("classes", "hud", "--mods", check),
                 "from modOutput", "uixl.Hooks", "mods.hooka.HookA", "mods.hookb.HookB", "red.game.witcher3.hud.Hud ")
     return p + [f"the output lacks {f}" for f in ("uixl.stamp", "uixl_report.txt") if not os.path.isfile(os.path.join(OUT, f))]
+
+
+def several_swfs() -> list[str]:
+    """a mod with two .swf in $code, the first with two code blocks: all are in the file, each under a name of its own"""
+    mods, out = os.path.join(WORK, "SwfMods"), os.path.join(WORK, "swfs")
+    uixl = os.path.join(mods, "modTwoSwfs", "uixl")
+    write(os.path.join(uixl, "hooks.yaml"), "$code: [a.swf, b.swf]\nswf:\n  hud:\n    class:\n      red.game.witcher3.hud.Hud:\n"
+          "        configUI: [!after mods.hooka.HookA.afterHudConfig, !after mods.hookb.HookB.afterHudConfig]\n")
+    code = []
+    for mod in (hookmods.A, hookmods.B):
+        with open(hookmods.abc(mod), "rb") as f:
+            code.append(f.read())
+    for name, blocks in (("a.swf", [code[0], as3build.stub_abc(["mods.extra.Extra"])]), ("b.swf", [code[1]])):
+        with open(os.path.join(uixl, name), "wb") as f:
+            f.write(as3build.swf_with_abcs([("same", b) for b in blocks]))
+    p = missing("a mod with two .swf", build(mods=mods, out=out), "files written: 1", "ERRORS: 0")
+    check, swf = os.path.join(WORK, "check_swfs"), os.path.join(WORK, "swfs.swf")
+    shutil.copytree(os.path.join(out, "content"), os.path.join(check, "modOutput", "content"))
+    p += missing("the output with two .swf", cli("unpack", "hud", swf, "--mods", check))
+    if p:
+        return p
+    with open(swf, "rb") as f:
+        names = [t[4:t.index(0, 4)].decode() for c, t in test_graphics.tags_of(f.read()) if c == 82]
+    if "modTwoSwfs" not in names or len([n for n in names if n.startswith("modTwoSwfs")]) != 3 or len(set(names)) != len(names):
+        p.append(f"the code blocks of a mod with two .swf are named {names}, expected three different names of modTwoSwfs")
+    return p
 
 
 def cpu_seconds(args: list[str]) -> float:
@@ -152,6 +181,32 @@ def every_file() -> list[str]:
     return p + ([] if files and int(files.group(1)) > 31 else [f"\"*\": {files and files.group()}, expected more than HudModuleBase's 31"])
 
 
+def popup_hints() -> list[str]:
+    """a mod that shows button hints in a popup: UIXL hooks the popup's bar, in this file only; without such a mod it does not"""
+    bar, p = "red.game.witcher3.menus.common_menu.ModuleInputFeedback", []
+    code = {}
+    for name, body in (("Hints", 'KeyHints.show(self as DisplayObject, []);'), ("Plain", "")):
+        src = os.path.join(WORK, "src" + name)
+        write(os.path.join(src, "mods", "popups", name + ".as"), "package mods.popups\n{\n\timport flash.display.DisplayObject;\n"
+              "\timport uixl.KeyHints;\n\tpublic class " + name + "\n\t{\n\t\tpublic static function after(self:Object):void\n"
+              "\t\t{\n\t\t\t" + body + "\n\t\t}\n\t}\n}\n")
+        code[name] = as3build.compile_mod(src, paths.FFDEC)
+    for name in code:
+        mods, out, check = (os.path.join(WORK, name + x) for x in ("Mods", "Out", "Check"))
+        uixl = os.path.join(mods, "modPopup", "uixl")
+        write(os.path.join(uixl, "hooks.yaml"), "$code: a.swf\nswf:\n  popup_item_selection:\n    class:\n"
+              "      red.game.witcher3.popups.ItemSelectionPopupMenu:\n        configUI: !after mods.popups." + name + ".after\n")
+        with open(os.path.join(uixl, "a.swf"), "wb") as f:
+            f.write(as3build.swf_with_abcs([("a", code[name])]))
+        p += missing("a mod with a popup, " + name, build(mods=mods, out=out), "files written:", "ERRORS: 0", "WARNINGS: 0")
+        shutil.copytree(os.path.join(out, "content"), os.path.join(check, "modOutput", "content"))
+        shown = cli("show", "popup_item_selection", bar, "--mods", check).stdout
+        hooked = [m for m in ("prepareButtonsList", "activateButton") if re.search(r"uixl\$orig\$\S*" + m, shown)]
+        if len(hooked) != (2 if name == "Hints" else 0):
+            p.append(f"the popup's bar with the mod {name}: hooked {hooked}: {shown[-300:]}")
+    return p
+
+
 def script() -> list[str]:
     """uixl.ws has an event for each one the runtime calls, and names a build's errors"""
     build()
@@ -159,7 +214,8 @@ def script() -> list[str]:
     calls = {e for f in glob.glob(os.path.join(paths.ROOT, "runtime", "src", "**", "*.as"), recursive=True) for e in re.findall(r'"(OnUixl\w+)"', read(f))}
     p = [f"uixl.ws has no event {e}, which the runtime calls" for e in sorted(calls) if f"event {e}(" not in ws]
     screen = ("CR4ScriptedHud", "CR4Menu", "CR4Popup")
-    for event, classes in (("OnUixlScreen", screen), ("OnUixlLog", (*screen, "CR4HudModuleBase"))):
+    for event, classes in (("OnUixlScreen", screen), ("OnUixlLog", (*screen, "CR4HudModuleBase")),
+                           *((e, ("CR4MenuBase", "CR4PopupBase")) for e in ("OnUixlCapture", "OnUixlText", "OnUixlKeyboard"))):
         p += [f"uixl.ws: {cls} has no {event}" for cls in classes if f"@addMethod({cls})\nevent {event}(" not in ws]
     if not calls or 'function UIXL_BuildProblems() : string { return ""; }' not in ws:
         p.append("uixl.ws has problems to show after a build without errors")

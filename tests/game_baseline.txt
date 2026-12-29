@@ -52,6 +52,7 @@ wraps CR4MenuBase.OnClosingMenu: event OnClosingMenu() {body 449d5668404f}
 wraps CR4MenuPopup.OnClosingMenu: event OnClosingMenu() {body 930854864006}
 wraps CR4MenuPopup.OnInputHandled: event OnInputHandled(NavCode:string, KeyCode:int, ActionId:int) {body 825da7da1777}
 wraps CR4Player.OnSpawned: event OnSpawned( spawnData : SEntitySpawnData ) {body 74e4796a2968}
+wraps CR4PopupBase.OnClosingPopup: event OnClosingPopup() {body 81bc8cf20f0d}
 
 [runtime]
 red.core.events.GameEvent (2 copies, members of componentslib's)
@@ -65,6 +66,22 @@ red.core.events.GameEvent (2 copies, members of componentslib's)
   static UNREGISTER const public :String
   static PASSINPUT const public :String
   static UPDATE const public :String
+red.game.witcher3.data.KeyBindingData (2 copies, members of componentslib's)
+  constructor method public ():*
+  actionId var public :uint
+  gamepad_navEquivalent var public :String
+  keyboard_keyCode var public :int
+  isAlreadyLocalized var public :Boolean
+  label var public :String
+  level var public :int
+  isContextBinding var public :Boolean
+  gamepad_keyCode var public :int
+  disabled var public :Boolean
+  contextId var public :int
+  holdDuration var public :Number
+  hasHoldPrefix var public :Boolean
+  altKeyCode var public :int
+  toString method public ():String
 red.game.witcher3.hud.Hud (1 copies, members of hud's)
   constructor method public ():*
   moduleManager var public :HudModuleManager
@@ -165,6 +182,91 @@ red.game.witcher3.managers.InputManager (15 copies, members of componentslib's)
   static _instance var protected :InputManager
   static _instanceID var protected :int
   static getInstance method public final ():InputManager
+red.game.witcher3.menus.common_menu.ModuleInputFeedback (6 copies, members of deathscreenmenu's)
+  constructor method public ():*
+  _hotkeyMap var protected :Object
+  _gpadSortMap var protected :Vector
+  _kbSortMap var protected :Vector
+  _buttonsList var protected :Vector
+  _data var protected :Array
+  _isGamepad var protected :Boolean
+  _isMouse var protected :Boolean
+  _isAcceptCancelSwapped var protected :Boolean
+  _platform var protected :uint
+  _commonButtons var protected :Array
+  _canvas var protected :Sprite
+  _cachedWidth var protected :Number
+  _buttonAlign var protected :String
+  _directWsCall var protected :Boolean
+  _emulateInputEvent var protected :Boolean
+  _lowercaseLabels var protected :Boolean
+  _clickable var protected :Boolean
+  _isVisible var protected :Boolean
+  _isActualVisibility var protected :Boolean
+  _coloringButtons var protected :Boolean
+  _showBackground var protected :Boolean
+  filterKeyCodeFunction var public :Function
+  filterNavCodeFunction var public :Function
+  mcInputBackground var public :MovieClip
+  onlyHoldGamepadKeys var protected :Vector
+  get buttonsContainer getter public ():Sprite
+  addHotkey method public (uint, uint):void
+  clearHotkeys method public ():void
+  setVisibility method public (Boolean):void
+  set visible setter public override (Boolean):void
+  updateVisibility method protected ():void
+  get clickable getter public ():Boolean
+  set clickable setter public (Boolean):void
+  get lowercaseLabels getter public ():Boolean
+  set lowercaseLabels setter public (Boolean):void
+  get emulateInputEvent getter public ():Boolean
+  set emulateInputEvent setter public (Boolean):void
+  get directWsCall getter public ():Boolean
+  set directWsCall setter public (Boolean):void
+  get buttonAlign getter public ():String
+  set buttonAlign setter public (String):void
+  get coloringButtons getter public ():Boolean
+  set coloringButtons setter public (Boolean):void
+  get showBackground getter public ():Boolean
+  set showBackground setter public (Boolean):void
+  handleSetupButtons method public (Object):void
+  appendButton method public (int, String, int, String, Boolean=, int=):void
+  appendHoldButton method public (int, String, int, String, Boolean=, Number=, int=):void
+  hasButton method public (int, int=):Boolean
+  setButtonOnlyHoldOnGamepad method public (int, int=, Boolean=):void
+  removeButtonOnlyHoldOnGamepad method public (int, int=, Boolean=):void
+  removeButton method public (int, Boolean=, int=):Boolean
+  disableButton method public (int, Boolean, int=):void
+  removeAllContextButtons method public (int):void
+  refreshButtonList method public ():void
+  clearAllButtons method public ():void
+  cleanupButtons method public ():void
+  configUI method protected override ():void
+  initSortMaps method private ():void
+  populateData method protected (Boolean=):void
+  respawnButtons method protected (Array):void
+  updateButtons method protected (Array):void
+  createButton method protected (KeyBindingData):InputFeedbackButton
+  tryApplyButtonColor method protected (InputFeedbackButton):void
+  prepareButtonsList method protected (Array, Array, Boolean):Array
+  sortForGPad method protected (Object, Object):int
+  sortForKeyboard method protected (Object, Object):int
+  handleControllerChange method protected (ControllerChangeEvent):void
+  repositionButtons method protected ():void
+  updateBackgroundVisibility method protected ():void
+  getButtonByData method protected (KeyBindingData):InputFeedbackButton
+  dispatchFakeInputEvent method private (uint, String, String, Boolean=):void
+  handleButtonClick method protected (MouseEvent):void
+  handleButtonGesture method protected (GestureEvent):void
+  handleInput method public override (InputEvent):void
+  activateButton method protected (KeyBindingData, InputEvent=, Boolean=):void
+  getBindingData method protected (String=, int=):KeyBindingData
+  toString method public override ():String
+  showDebugData method protected ():void
+  getColorByNavCode method protected (String):Number
+  overrideSortMaps method public (Vector, Vector):void
+  static BUTTON_CONTENT_REF const protected :String
+  static BUTTONS_PADDING const protected :Number
 red.game.witcher3.utils.CommonUtils (16 copies, members of componentslib's)
   constructor method public ():*
   static drawPie method public final (Graphics, Number, Number=, Number=, Number=):void

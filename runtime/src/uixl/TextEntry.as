@@ -12,8 +12,8 @@ package uixl
 	import flash.utils.getTimer;
 
 	/**
-	 * Typing a line of text into a field of the mod, in a menu: every character of the player's keyboard layout, caret,
-	 * selection, copy and paste. With the gamepad the game's on-screen keyboard opens, where there is one.
+	 * Typing a line of text into a field of the mod, in a menu or a popup: every character of the player's keyboard
+	 * layout, caret, selection, copy and paste. With the gamepad the game's on-screen keyboard opens, where there is one.
 	 *
 	 *   TextEntry.start(label, {max: 30, title: "Name", onDone: function(text:String, ok:Boolean):void {
 	 *       if (ok) rename(text);
@@ -42,7 +42,7 @@ package uixl
 	 * Chinese, Japanese and Korean input methods work too: the unfinished word is shown underlined and is not in text yet,
 	 * and their choices are listed at the field, to choose by key or click.
 	 *
-	 * Limits: menus only (the HUD has no script that keeps the game from acting on the keys).
+	 * Limits: menus and popups only (the HUD has no script that keeps the game from acting on the keys).
 	 */
 	public class TextEntry
 	{

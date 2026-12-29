@@ -78,8 +78,9 @@ package uixl
 		/**
 		 * fn(event) for every input event of this UI file before anything of it sees it (on CLIK's InputDelegate): for
 		 * text entry. Consume what you take. The menu's frame (panel_common) gets the keys through a delegate of its own;
-		 * so capture() sends OnUixlCapture to the menu's script, and uixl.ws turns off the menus' OnInputHandled, the
-		 * frame's hotkeys and the navigation meanwhile (until the menu closes at the latest). The glossary's frame: see frame().
+		 * so capture() sends OnUixlCapture to the script of the menu or popup, and uixl.ws turns off the menus'
+		 * OnInputHandled, the frame's hotkeys and the navigation meanwhile (until the menu or popup closes at the
+		 * latest). The glossary's frame: see frame().
 		 *
 		 * Returns stop(now:Boolean = false): stop() waits for the release of the keys pressed during the capture, as the
 		 * game acts on a release (Escape would close the menu), consuming everything meanwhile without calling fn;
@@ -92,7 +93,7 @@ package uixl
 			try { delegate = (def("scaleform.clik.managers.InputDelegate") as Object).getInstance(); } catch (e:*) {}
 			if (!delegate || !type) return function(now:Boolean = false):void {};
 			var menu:Object = null;
-			try { menu = delegate.stage.getChildAt(0); } catch (e:*) {}   // the menu (the movie's root) speaks to its script
+			try { menu = delegate.stage.getChildAt(0); } catch (e:*) {}   // the movie's root: the menu or popup
 			var held:Object = {};
 			var count:int = 0;
 			var ending:Boolean = false;
@@ -106,6 +107,7 @@ package uixl
 			};
 			var f:Function = function(e:Event):void {
 				var i:Object = read(e);
+				device(e, i);
 				var key:String = i.pad + ":" + i.code;
 				if (i.down && !held[key]) { held[key] = true; count++; if (!ending && !i.pad && i.code == 20) caps = !caps; }
 				else if (i.up && held[key]) { delete held[key]; count--; }
@@ -134,7 +136,7 @@ package uixl
 			var delegate:Object = null;
 			try { delegate = (def("scaleform.clik.managers.InputDelegate") as Object).getInstance(); } catch (e:*) {}
 			if (!delegate || !type) return function():void {};
-			var f:Function = function(e:Event):void { safe(fn, e); };
+			var f:Function = function(e:Event):void { device(e, read(e)); safe(fn, e); };
 			delegate.addEventListener(type, f, false, FIRST, false);
 			return function():void { delegate.removeEventListener(type, f); };
 		}
@@ -266,6 +268,26 @@ package uixl
 		{
 			var m:Object = manager();
 			if (m) m.reset();
+		}
+
+		private static var told:Event;           // the last event device() has seen
+		private static var arrow:String;         // the D-pad was pressed: its arrow key follows, which is no keyboard
+
+		// The game's InputManager tells gamepad and keyboard apart by the keys, which it does not get when they are taken
+		// before it: without this isPad and the button hints would stay with the device used before. In a few UI files it
+		// cannot be told
+		private static function device(e:Event, i:Object):void
+		{
+			if (e == told || !i.down) return;
+			told = e;
+			if (i.pad) arrow = i.navCode && i.navCode.indexOf("dpad_") == 0 ? i.navCode.substr(5) : null;
+			else if (arrow && i.nav == arrow)
+			{
+				arrow = null;
+				return;
+			}
+			var m:Object = manager();
+			if (m && "setControllerType" in m && m.isGamepad() != i.pad) m.setControllerType(i.pad);
 		}
 
 		private static function manager():Object

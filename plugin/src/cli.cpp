@@ -845,7 +845,8 @@ static int cmd_compile(const std::vector<std::string>& a) {
         return 1;
     }
     std::string error, output;
-    if (!compile_mod(a[1], ffdec, a[2], runtime, error, output)) {
+    std::vector<std::string> warnings;
+    if (!compile_mod(a[1], ffdec, a[2], runtime, error, output, warnings)) {
         std::printf("error: %s\n", error.c_str());
         // FFDec's own lines about the sources (it names file, line and message)
         for (auto& l : split(output, '\n')) {
@@ -854,6 +855,7 @@ static int cmd_compile(const std::vector<std::string>& a) {
         }
         return 1;
     }
+    for (auto& w : warnings) std::printf("warning: %s\n", w.c_str());
     std::printf("wrote %s (needs runtime %d)\n", a[2].c_str(), runtime);
     return 0;
 }

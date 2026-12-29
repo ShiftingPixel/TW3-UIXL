@@ -53,9 +53,10 @@ are taken in the same order as with one thread: the output is the same, byte for
 
 A hooked method M of class C:
 
-1. The trait M is renamed `uixl$orig$M`, in a private namespace of its own (never shared, so it cannot clash with
-   the same name in a base or derived class), without `override` and with dispatch id 0. Its body stays byte for
-   byte.
+1. The trait M is renamed `uixl$orig$<C>$M`, in a private namespace of its own, without `override` and with dispatch
+   id 0. Its body stays byte for byte. The class is part of the name (dots become `_`) because base and derived class
+   can both be hooked: a player that compares private namespaces by name would otherwise call the derived class's
+   original for both, and its `super` call would never end.
 2. A new method with M's signature goes in under the old name, with the old trait's attributes. It pushes the chain
    (a string naming the hooks), `this`, the bound original and the arguments as an array, and calls
    `uixl.Hooks.call`. It returns what that returns, coerced to M's return type.
@@ -87,6 +88,7 @@ Messages of the runtime (`uixl.Log`) go to WitcherScript as the event `OnUixlLog
 `uixl.ws`, written by every build, catches that event on the HUD, its modules, menus and popups, and writes the text
 to the TW3SE log through the native `UIXL_Log` of the plugin. It also takes `OnUixlCapture` of `uixl.Input.capture`:
 while a capture runs, the menus' `OnInputHandled`, the common menu's hotkeys and the menu's navigation are off.
+A popup (`CR4PopupBase`) counts its captures itself, because it can be open without a menu.
 The glossary's menus are in a second frame with keys of its own (`panel_glossary_main`): when a mod
 takes keys (`Input.capture`, `TextEntry`, `Focus`, `KeyHints`), the build adds a hook of UIXL's own there
 (`uixl.Input.frame`). It consumes the keys that `uixl.ws` names in the frame's field `uixlCapture`: all during a
@@ -99,6 +101,9 @@ methods turned off, so UIXL turns them on when an entry starts and after such a 
 `OnUixlKeyHint` and `OnUixlKeyHints` bring the hints of `uixl.KeyHints`: `uixl.ws` shows them in the frame's bar, instead
 of the menu's or with them, in a wrap of `UpdateInputFeedback`. One rule (`UixlHasHint`) decides which of the menu's
 hints are left out and which ones `OnInputHandled` ignores, so the bar never shows a key that does nothing.
+A popup has its bar in its own file. When a mod that takes keys hooks a popup, the build adds two hooks of UIXL's own to
+that file's `ModuleInputFeedback`: `uixl.KeyHints.barList` changes what the bar shows, not its lists, so the popup may
+refill them at any time. `uixl.KeyHints.barAction` keeps the bar from acting on the mods' keys.
 `uixl.Focus` takes its keys from the frame with hints without text.
 `OnUixlScreen` asks for the screen's resolution (`uixl.Pixel`): the answer is the position of a child the runtime adds
 to the movie's root for the question, so it is there when the event returns.

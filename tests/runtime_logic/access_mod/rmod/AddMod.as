@@ -45,6 +45,32 @@ package rmod
 			return original(x, tail) + "!";
 		}
 
+		// a method and its override in a derived class: the same functions on both
+		public static function beforeRefresh(self:Object, x:int):void
+		{
+			self.trail += "<" + x;
+		}
+
+		public static function afterRefresh(self:Object, x:int):void
+		{
+			self.trail += ">" + x;
+		}
+
+		public static function wrapShow(self:Object, original:Function, x:int, ... more):String
+		{
+			return "[" + original.apply(null, [x].concat(more)) + "]";
+		}
+
+		public static function wrapRank(self:Object, original:Function):int
+		{
+			return original() + 100;
+		}
+
+		public static function wrapNamed(self:Object, original:Function, x:int):String
+		{
+			return "[" + original(x) + "]";
+		}
+
 		public static function wrapInner(self:Object, original:Function, x:int):int
 		{
 			return original(x) * 10;

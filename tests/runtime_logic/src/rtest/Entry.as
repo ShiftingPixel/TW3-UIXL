@@ -5,6 +5,7 @@ package rtest
 	import flash.events.MouseEvent;
 	import flash.geom.Rectangle;
 	import flash.text.TextField;
+	import red.game.witcher3.managers.InputManager;
 	import scaleform.clik.constants.InputValue;
 	import uixl.Control;
 	import uixl.TextEntry;
@@ -61,6 +62,7 @@ package rtest
 		private static function gamepad():void
 		{
 			var pads:Array = [];
+			InputManager.pad = false;
 			var e:TextEntry = TextEntry.start(f, {text: "abcdefgh", onKey: function(i:Object):void { pads.push(i.nav + "/" + i.navCode); }});
 			var texts:Array = [];
 			var wait:Function = function(ms:int):void { Fixture.frame(stage, ms); texts.push(e.text); };

@@ -169,10 +169,104 @@ int runtime_for(const Abc& mod) {
     return need;
 }
 
+// AS3's functions and constants without a package, and what every object has. FFDec knows the classes (Math, Array,
+// ...), but not these
+bool as3_global(const std::string& name) {
+    static const std::set<std::string> names = {
+        "trace", "parseInt", "parseFloat", "isNaN", "isFinite", "isXMLName", "escape", "unescape", "encodeURI",
+        "encodeURIComponent", "decodeURI", "decodeURIComponent", "describeType", "NaN", "Infinity", "undefined", "arguments",
+        "constructor"};
+    return names.count(name) != 0;
+}
+
+// The names the mod's code looks up that nothing defines. FFDec says nothing about them, and the game stops there with
+// Error #1065. FFDec writes a name it knows as a QName and one it does not know as a Multiname with every open namespace,
+// so one pass over the code finds them. `errors`: names without a package and base classes; `warnings`: classes of other
+// packages, which the game finds if the UI file has them.
+void unknown_names(const Abc& mod, const std::map<std::string, std::string>& own,
+                   const std::map<std::string, std::string>& runtime, std::vector<std::string>& errors,
+                   std::vector<std::string>& warnings) {
+    const uint8_t OP_PUSHWITH = 0x1C, OP_NEWFUNCTION = 0x40;
+    auto foreign = [&](uint32_t mn) {   // a class of a package that is neither the mod's nor the runtime's nor Flash's
+        if (mod.ns_kind_of(mn) != ABC_PACKAGE_NS) return false;
+        const std::string full = mod.full_name_of(mn);
+        return full.find('.') != std::string::npos && !own.count(full) && !runtime.count(full) &&
+               !starts_with(full, "flash.") && !starts_with(full, "__AS3__.");
+    };
+    std::set<std::string> known;                  // variables that closures share, and classes private to a file
+    std::map<uint32_t, std::string> where;        // method -> "mods.a.A.show"
+    std::map<uint32_t, const AbcBody*> bodies;
+    for (auto& b : mod.bodies) {
+        bodies[b.method] = &b;
+        for (auto& t : b.traits) known.insert(mod.name_of(t.name));
+        for (auto& x : b.exceptions) if (x.var) known.insert(mod.name_of(x.var));
+    }
+    std::set<uint32_t> in_with;                   // functions defined where any name can be a member of an object
+    std::vector<uint32_t> todo;
+    auto add = [&](uint32_t method, const std::string& name) { if (where.emplace(method, name).second) todo.push_back(method); };
+    for (size_t c = 0; c < mod.instances.size(); c++) {
+        const AbcInstance& in = mod.instances[c];
+        const std::string cls = mod.full_name_of(in.name);
+        if (!own.count(cls)) known.insert(mod.name_of(in.name));
+        if (in.super_name && foreign(in.super_name))
+            errors.push_back(cls + ": its base class " + mod.full_name_of(in.super_name) +
+                             " is not in the source folder. FFDec cannot compile a class without its base class");
+        add(in.iinit, cls);
+        add(mod.classes[c].cinit, cls);
+        for (auto* traits : {&in.traits, &mod.classes[c].traits})
+            for (auto& t : *traits)
+                if (t.kind == ABC_METHOD || t.kind == ABC_GETTER || t.kind == ABC_SETTER) add(t.index, cls + "." + mod.name_of(t.name));
+    }
+    auto own_class = [&](const AbcMultiname& m) {   // a class of the mod in one of the namespaces the code sees there
+        for (uint32_t n : mod.ns_sets[m.ns_set]) {
+            const std::string& package = mod.strings[mod.namespaces[n].name];
+            if (own.count(package.empty() ? mod.strings[m.name] : package + "." + mod.strings[m.name])) return true;
+        }
+        return false;
+    };
+    std::set<std::string> said;
+    while (!todo.empty()) {
+        const uint32_t method = todo.back();
+        todo.pop_back();
+        const std::string at = where[method];
+        auto b = bodies.find(method);
+        std::vector<AbcInstr> code;
+        std::string e;
+        if (b == bodies.end() || !abc_decode(b->second->code, code, e)) continue;
+        bool with = in_with.count(method) != 0;   // a with block: any name can be a member of its object
+        for (auto& x : code) with |= x.op == OP_PUSHWITH;
+        for (auto& x : code) {
+            if (x.op != OP_NEWFUNCTION) continue;
+            if (with) in_with.insert((uint32_t)x.args[0]);
+            add((uint32_t)x.args[0], at);
+        }
+        for (auto& x : code) {
+            if (x.op != OP_FINDPROPSTRICT && x.op != OP_FINDPROPERTY && x.op != OP_GETLEX) continue;
+            const uint32_t mn = (uint32_t)x.args[0];
+            const std::string name = mod.name_of(mn);
+            if (mod.multinames[mn].kind == ABC_MULTINAME && !with && !known.count(name) && !as3_global(name) &&
+                !own_class(mod.multinames[mn])) {
+                std::string text = at + ": " + name + " is not defined";
+                if (!said.insert(text).second) continue;
+                for (auto& kv : own)
+                    if (kv.first.size() > name.size() && kv.first.compare(kv.first.size() - name.size() - 1, std::string::npos, "." + name) == 0)
+                        text += " (import " + kv.first + " is missing)";
+                errors.push_back(text);
+            } else if (foreign(mn)) {
+                const std::string text = at + ": " + mod.full_name_of(mn) + " is not in the source folder. The game finds it only "
+                                         "if the UI file has it";
+                if (said.insert(text).second) warnings.push_back(text);
+            }
+        }
+    }
+    std::sort(errors.begin(), errors.end());
+    std::sort(warnings.begin(), warnings.end());
+}
+
 }  // namespace
 
 bool compile_mod(const std::string& source, const std::string& ffdec, const std::string& out_swf, int& runtime_needed,
-                 std::string& error, std::string& ffdec_output) {
+                 std::string& error, std::string& ffdec_output, std::vector<std::string>& warnings) {
     auto own = class_files(source);
     if (own.empty()) { error = "no .as files in " + source; return false; }
     std::map<std::string, std::string> runtime;   // class -> text
@@ -332,6 +426,14 @@ bool compile_mod(const std::string& source, const std::string& ffdec, const std:
     abc.scripts = kept;
     Abc mod;
     if (!abc_prune(abc, mod, error)) { error = "FFDec's output: " + error; return false; }
+    std::vector<std::string> unknown;
+    unknown_names(mod, own, runtime, unknown, warnings);
+    if (!unknown.empty()) {
+        error = "the code uses names that nothing defines. Look for typos and missing imports, and get classes of the game "
+                "with getDefinitionByName:";
+        for (auto& u : unknown) error += "\n  " + u;
+        return false;
+    }
     if (!runtime_needed) runtime_needed = runtime_for(mod);
     if (runtime_needed > RUNTIME_UNMARKED) {
         std::string mark = RUNTIME_MARK + std::to_string(runtime_needed);

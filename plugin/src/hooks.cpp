@@ -2,17 +2,19 @@
 // DoABC tags of their own.
 //
 // Trampoline for method M of class C:
-//   1. the trait M is renamed uixl$orig$M, in a private namespace of its own (never shared: no clash with the same
-//      name in a base or derived class), without Override and with disp_id 0; its body stays byte for byte
+//   1. the trait M is renamed uixl$orig$<C>$M, in a private namespace of its own, without Override and with disp_id 0;
+//      its body stays byte for byte. The class is in the name because the namespace alone may not keep it apart from
+//      M's original in a base or derived class: a player that compares the names of private namespaces would call the
+//      derived one for both, and its super call would never end
 //   2. a new method with M's signature goes in under the old name, with the old trait's attributes:
 //        getlocal0; pushscope
 //        getlex uixl.Hooks; pushstring <chain>; getlocal0
-//        getlocal0; getproperty uixl$orig$M          (the bound original)
+//        getlocal0; getproperty uixl$orig$<C>$M      (the bound original)
 //        getlocal1 .. getlocalN; newarray N          (with ...rest: .concat(rest))
 //        callproperty call, 4
 //        returnvoid after pop | coerce <type>; returnvalue
 //      A chain with only !before and !after and no ...rest: the arguments as one array, Hooks.before(chain, this,
-//      array), this.uixl$orig$M(args...) called directly (no bound original), Hooks.after(chain, this, array).
+//      array), this.uixl$orig$<C>$M(args...) called directly (no bound original), Hooks.after(chain, this, array).
 // No existing bytecode is decoded or changed.
 #include "uixl.hpp"
 
@@ -116,6 +118,12 @@ bool add_constructor_hook(Abc& a, int k, const std::string& chain, std::string& 
 
 }  // namespace
 
+std::string accessor_key(const std::string& cls) {
+    std::string k = cls;
+    for (auto& ch : k) if (ch == '.' || ch == ':') ch = '_';
+    return k;
+}
+
 bool add_trampoline(Abc& a, const std::string& cls, const std::string& method, const std::string& chain,
                     std::string& error) {
     int k = a.find_class(cls);
@@ -140,7 +148,7 @@ bool add_trampoline(Abc& a, const std::string& cls, const std::string& method, c
     hooked.metadata.clear();
 
     const char* tag = key.kind == ABC_GETTER ? "get$" : key.kind == ABC_SETTER ? "set$" : key.is_static ? "static$" : "";
-    const uint32_t orig = a.qname(a.ns(ABC_PRIVATE_NS, "uixl"), "uixl$orig$" + (tag + key.name));
+    const uint32_t orig = a.qname(a.ns(ABC_PRIVATE_NS, "uixl"), "uixl$orig$" + accessor_key(cls) + "$" + tag + key.name);
     t->name = orig;
     t->kind = ABC_METHOD;   // a getter's or setter's body as a plain method: the trampoline takes it as a function
     t->attrs &= ~(ABC_ATTR_OVERRIDE | ABC_ATTR_FINAL);
@@ -192,12 +200,6 @@ bool add_trampoline(Abc& a, const std::string& cls, const std::string& method, c
     hooked.index = new_method(a, sig, sig.flags & (ABC_NEED_REST | ABC_HAS_OPTIONAL), std::move(c), max_stack, locals, init_scope);
     traits.push_back(hooked);
     return true;
-}
-
-std::string accessor_key(const std::string& cls) {
-    std::string k = cls;
-    for (auto& ch : k) if (ch == '.' || ch == ':') ch = '_';
-    return k;
 }
 
 bool add_accessors(Abc& a, const std::string& cls, std::string& error) {
@@ -576,7 +578,15 @@ bool patch_ui_file(const Bytes& redswf, const std::vector<HookSpec>& hooks, cons
     }
     std::vector<SwfTag> ours;
     ours.push_back(swf_doabc_tag(DoAbc{1, "uixl", runtime_abc()}));
-    for (auto* m : used) ours.push_back(swf_doabc_tag(DoAbc{1, m->mod, m->abc}));
+    // each block has a name of its own, also those of one mod (several .swf in $code): the game does not load a
+    // second block of the same name
+    std::set<std::string> names = {"uixl"};
+    for (auto& h : heads) names.insert(h.name);
+    for (auto* m : used) {
+        std::string name = m->mod;
+        for (int n = 2; !names.insert(name).second; n++) name = m->mod + " " + std::to_string(n);
+        ours.push_back(swf_doabc_tag(DoAbc{1, name, m->abc}));
+    }
     // the mods' graphics: new ids above the file's, then one SymbolClass and ExportAssets for all mods
     uint32_t next = 1;
     std::set<std::string> export_names;

@@ -4,6 +4,7 @@ package rtest
 	import flash.display.Stage;
 	import flash.text.TextField;
 	import red.game.witcher3.managers.InputManager;
+	import red.game.witcher3.menus.common_menu.ModuleInputFeedback;
 	import scaleform.clik.constants.InputValue;
 	import scaleform.clik.constants.NavigationCode;
 	import uixl.Input;
@@ -21,8 +22,10 @@ package rtest
 			stage = root.stage;
 			read();
 			capture();
+			devices();
 			frame();
 			hints(root);
+			popupHints();
 		}
 
 		private static function read():void
@@ -34,6 +37,23 @@ package rtest
 			Fixture.check("Input.read: a gamepad button", pad.pad && pad.nav == Input.PRESS && Input.char(pad) == null, pad.pad + " " + pad.nav);
 			var chars:Array = [Input.char(of(65, null, true)), Input.char(of(98)), Input.char(of(32))];
 			Fixture.check("Input.char", chars.join() == "A,2, " && Input.isBackspace(of(8)), chars.join());
+		}
+
+		// the game does not see the keys of a capture, but has to know the device they come from
+		private static function devices():void
+		{
+			var pad:Boolean = InputManager.pad;
+			InputManager.pad = true;
+			var stop:Function = Input.capture(function(e:Object):void { Input.consume(e); });
+			var got:Array = [];
+			for each (var key:Array in [["dpad_down", 143], ["down", 40], [null, 65], ["down", 40], ["gamepad_X", 138], [null, 66]])
+			{
+				Fixture.tap(key[0], key[1]);
+				got.push(InputManager.pad ? "pad" : "keys");
+			}
+			stop(true);
+			Fixture.check("Input.capture: gamepad or keyboard", got.join() == "pad,pad,keys,keys,pad,keys", got.join());
+			InputManager.pad = pad;
 		}
 
 		// a capture has the keys before the game, and after stop() until those held are let go
@@ -146,6 +166,74 @@ package rtest
 				== "/1/h/0,with the menu's | /2/h/0,alone | /2/h/0,/3/h/0,alone | /1/h/0,/3/h/0,with the menu's", sets.join(" | "));
 			for each (var end:Function in stops) end();
 			next();
+			endCalls();
+		}
+
+		// a popup has a bar of its own in its file, beside smaller ones
+		private static function popupHints():void
+		{
+			var popup:Popup = new Popup();
+			var said:int = 0;
+			var endCalls:Function = Fixture.scriptCalls(stage, function(event:String, args:Array):void { said++; });
+			stage.addChildAt(popup, 0);
+			var end:Function = KeyHints.show(popup, [{nav: Input.PRESS, text: "x"}]);
+			Fixture.frame(stage);
+			end();
+			Fixture.frame(stage);
+			Fixture.check("KeyHints in a popup without a bar", said == 0, String(said));
+
+			var side:ModuleInputFeedback = new ModuleInputFeedback();
+			var holder:Sprite = new Sprite();
+			var bar:ModuleInputFeedback = new ModuleInputFeedback();
+			popup.addChild(side);
+			popup.addChild(holder);
+			holder.addChild(bar);
+			bar.name = "mcInputFeedback";
+			side.handleSetupButtons([ModuleInputFeedback.hint(2, "gamepad_L1", 49, "left")]);
+			bar.handleSetupButtons([ModuleInputFeedback.hint(0, "enter-gamepad_A", 69, "select"), ModuleInputFeedback.hint(1, "escape-gamepad_B", 27, "close")]);
+			var now:Function = function(b:ModuleInputFeedback):String {
+				Fixture.frame(stage);
+				var out:Array = [];
+				for each (var h:Object in b.buttons) out.push(h.label + (h.hasHoldPrefix ? " " + h.holdDuration : ""));
+				return out.join();
+			};
+			var pad:Boolean = InputManager.pad;
+			InputManager.pad = false;
+			var got:Array = [now(bar)];
+			var add:Function = KeyHints.show(holder, [{nav: Input.PRESS, text: "load"}, {pad: "gamepad_X", key: 8, text: "delete", holdMs: 1500}, {pad: "gamepad_Y", text: "pad"}]);
+			got.push(now(bar));
+			bar.release("", 13);                                   // the mod's key
+			bar.release("", 27);                                   // the popup's
+			InputManager.pad = true;
+			bar.refreshButtonList();                               // the game does so when the device changes
+			got.push(now(bar));
+			InputManager.pad = false;
+			bar.appendButton(3, "gamepad_R1", 51, "new");          // the popup changes its hints meanwhile
+			got.push(now(bar));
+			var alone:Function = KeyHints.show(holder, [{nav: Input.PRESS, text: "done"}], true);
+			got.push(now(bar), now(side));
+			bar.release("", 27);                                   // no hint for it: the popup must not act either
+			alone();
+			add();
+			bar.release("", 27);                                   // the key that ended them: not before the next frame
+			got.push(now(bar));
+			bar.release("", 27);
+			Fixture.check("KeyHints in a popup: the hints", got.join(" | ") == "select,close | close,load,delete 1.5 | close,load,delete 1.5,pad"
+				+ " | close,new,load,delete 1.5 | done | left | select,close,new", got.join(" | "));
+			Fixture.check("KeyHints in a popup: the keys", bar.actions.join() == "1,1", bar.actions.join());
+
+			holder.removeChild(bar);
+			popup.removeChild(side);
+			bar = new ModuleInputFeedback();                       // another name, and nothing in it
+			bar.name = "mcInpuFeedback";
+			popup.addChild(bar);
+			KeyHints.show(holder, [{nav: Input.BACK, text: "back"}]);
+			got = [now(bar)];
+			popup.removeChild(holder);
+			got.push(now(bar));
+			Fixture.check("KeyHints in a popup with an empty bar", got.join(" | ") == "back | " && said == 0, got.join(" | ") + " " + said);
+			stage.removeChild(popup);
+			InputManager.pad = pad;
 			endCalls();
 		}
 	}

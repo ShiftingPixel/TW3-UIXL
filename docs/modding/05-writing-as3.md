@@ -160,6 +160,11 @@ others are only in the TW3SE log.
 known, which is why they are used untyped. The command also prints the runtime version your mod needs. Name the matching
 UIXL version as a requirement of your mod ([Versions](08-runtime.md#versions)).
 
+A name that nothing defines, such as a typo or a class whose `import` is missing, is an error of the command
+(`mods.mymod.MyMod.show: getTimer is not defined`). In the game it would be `Error #1065` when that line runs. A class of
+another package than yours, `uixl` and `flash` is a warning: the game finds it only if the UI file has it. The names of
+`flash.*` and names given as text to `getDefinitionByName` are not checked.
+
 FFDec does not understand several variables in one declaration (`var a:int, b:int`). Declare them one by one.
 
 Next: [WitcherScript](06-witcherscript.md).

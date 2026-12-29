@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.1
+
+- Fixed classes and images missing in the game (Error #1065) when a mod names several `.swf` files in `$code`
+- Fixed a possible endless loop when mods hook a method both in a base class and in a derived class that overrides it
+- `uixl.TextEntry` and `uixl.Input.capture` now also work in popups. Before, they only did in menus
+- `uixl.KeyHints` now also works in the popups that have button prompts of their own
+- Fixed button prompts not switching between gamepad and keyboard while a mod takes the keys (`uixl.TextEntry`, `uixl.Input.capture` and `uixl.Focus`)
+- `uixl-cli compile` reports names that nothing defines, such as typos and missing imports. Before, they only failed in the game with Error #1065
+
 ## 1.2.0
 
 - The runtime is now version 3, with the following new functions and improvements:

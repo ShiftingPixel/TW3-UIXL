@@ -51,6 +51,19 @@ package rgame
 			check("override: the base class itself unchanged", new Base().greet(2, "?"), "base2?");
 			check("override of a protected method", attempt(function():* { return t.useInner(1); }), 20);
 			check("override: base object unchanged", new Base().useInner(1), 2);
+			// a method and its override in a derived class, both hooked: each trampoline calls its own class's method
+			t.trail = "";
+			check("before and after on a method and its override", attempt(function():* { return t.useRefresh(1); }), 30);
+			check("... each hook and method once", t.trail, "<1t1<2b2>2>1");
+			check("wrap on a method and its override", attempt(function():* { return t.useShow(1); }), "[t[b21]]");
+			check("wrap on a getter and its override", attempt(function():* { return t.rank; }), 211);
+			t.trail = "";
+			attempt(function():* { t.rank = 3; return null; });
+			check("before on a setter and its override", t.trail, "<3t3<4b4");
+			check("wrap on static methods of the same name", attempt(function():* { return Target.named(1); }), "[t[b1]]");
+			check("wrap on a method and !override in a derived class", attempt(function():* { return t.step(1); }), 200);
+			var base:Base = new Base();
+			check("the base class with both hooked", attempt(function():* { return base.useRefresh(1); }) + base.trail, "2<1b1>1");
 			trace("UIXLTEST END");
 			fscommand("quit");
 		}

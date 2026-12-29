@@ -37,9 +37,9 @@ CHAIN = (f'"{HUD}Hud.configUI;a|modHookA|mods.hooka.HookA.afterHudConfig;b|modHo
 DECOMPILED = {
     "Hud": ["override protected function configUI() : void", f"Hooks.before({CHAIN}", f"Hooks.after({CHAIN}",
             f'Hooks.after("{HUD}Hud.constructor;', "public function uixlTestPing(... rest) : *",
-            "override public function toString() : String", "private function uixl$orig$toString() : String",
+            "override public function toString() : String", "private function uixl$orig$red_game_witcher3_hud_Hud$toString() : String",
             "override protected function onCoreInit() : void", "public function get hudName() : String",
-            "private function uixl$orig$get$hudName() : String", '"OnConfigUI2"', f'Hooks.site("{HUD}Hud.configUI call dispatchEvent;',
+            "private function uixl$orig$red_game_witcher3_hud_Hud$get$hudName() : String", '"OnConfigUI2"', f'Hooks.site("{HUD}Hud.configUI call dispatchEvent;',
             f'Hooks.filter("{HUD}Hud.configUI read CALL;', f'enableHoldEmulation = Hooks.filter("{HUD}Hud.configUI write'],
     "HudModuleManager": ["public function FindModuleByName(param1:String) : HudModuleManagerEntry",
                          "|mods.hooka.HookA.wrapFind;w|modHookB|mods.hookb.HookB.wrapFind"],

@@ -465,7 +465,8 @@ var stop:Function = Input.capture(function(e:Object):void {
 
 - A menu is more than one UI file, and its frame (`panel_common`) gets every key too. Space typed into a name would
   equip the selected item. So UIXL's script turns off the keys of the menus while a capture runs, until `stop` or until
-  the menu closes.
+  the menu closes. Since UIXL 1.2.1 this also works in popups, such as `popup_item_selection`. `uixl-cli compile` does
+  not notice that a mod needs this: name UIXL 1.2.1 as a requirement yourself.
 - `stop()` waits until the keys pressed during the capture are let go, because the game acts on that: Escape would close
   the menu. Until then it consumes everything and no longer calls `fn`. `stop(true)` ends at once, for example when the
   element leaves the stage.
@@ -637,10 +638,16 @@ Both return a function that takes your hints away again. This also happens when 
 - `Focus` removes the menu's hints for its keys by itself. You only add the ones you want to show.
 - If other hints of mods are already shown, new ones are added to them or, with `true`, replace them too.
 - It works in menus that have the bar with the hints at the bottom, not in the main menu or on the HUD.
+- Since UIXL 1.2.1 it also works in popups with hints of their own: `popup_item_selection`, `popup_loot`, `popup_message`
+  and `popup_overlay`. `popup_tutorial` has none, there nothing happens. `uixl-cli compile` does not notice that your mod
+  needs this, so name UIXL 1.2.1 as a requirement.
+- In `popup_item_selection` the two hints beside the title, for changing the category, always stay.
+- A popup may also react to a key without its hint, for example its list to E or A. `Focus` and `Input.capture` keep the
+  keys from it.
 
 ### `uixl.TextEntry`: typing a text
 
-Lets the player type a line into a text field of yours, in a menu:
+Lets the player type a line into a text field of yours, in a menu or, since UIXL 1.2.1, in a popup:
 
 ```actionscript
 import uixl.TextEntry;
@@ -680,7 +687,7 @@ TextEntry.start(label, {max: 30, onDone: function(text:String, ok:Boolean):void 
 - Since UIXL 1.2.0, X (Square) on the gamepad deletes the character before the caret, faster and faster while it is held.
 - Enter, A or a click elsewhere accepts the text. If the field is in a `Control`, clicks on the control do not count.
   Escape or B restores the old text. The game gets no keys meanwhile.
-- It works in menus, not on the HUD. A character only shows when the field's font has it.
+- It works in menus and popups, not on the HUD. A character only shows when the field's font has it.
 - Since UIXL 1.2.0, the player can type Chinese, Japanese and Korean with the input methods of Windows. Your mod does not
   have to do anything for it:
   - The unfinished word is underlined in the field. `text` and `onChange` only get finished words.

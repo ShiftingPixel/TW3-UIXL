@@ -17,6 +17,8 @@ package red.game.witcher3.managers
 
 		public function isGamepad():Boolean { return pad; }
 
+		public function setControllerType(gamepad:Boolean):void { pad = gamepad; }
+
 		public function reset():void { resets++; }
 	}
 }

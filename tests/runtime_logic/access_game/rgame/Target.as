@@ -10,6 +10,33 @@ package rgame
 			super();
 		}
 
+		override protected function refresh(x:int):int
+		{
+			trail += "t" + x;
+			return super.refresh(x + 1) * 10;
+		}
+
+		override protected function show(x:int, ... more):String
+		{
+			return "t" + super.show(x + 1, more);
+		}
+
+		override public function get rank():int
+		{
+			return super.rank + 10;
+		}
+
+		override public function set rank(v:int):void
+		{
+			trail += "t" + v;
+			super.rank = v + 1;
+		}
+
+		public static function named(x:int):String
+		{
+			return "t" + Base.named(x);
+		}
+
 		private function priv(x:int):int
 		{
 			return x * 2;

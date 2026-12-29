@@ -47,6 +47,9 @@ the mod in.
   the work. Read the code with FFDec.
 - Does your function leave early? A member that is missing reads as `undefined` in Scaleform, so a check like
   `if (!self.mcSomething) return;` may stop it quietly. Log what you find with `uixl.Log.report` while you develop.
+- Does the log say `Error #1065`? The code names a class, function or variable that the game does not find there. Compile
+  with a current `uixl-cli`, which reports most of these names. The class may also not be in this UI file
+  (`uixl-cli where <class>`).
 - Is the base a whole-file mod with another version of the method? The report warns ("the base of X (modY) changed
   this method").
 

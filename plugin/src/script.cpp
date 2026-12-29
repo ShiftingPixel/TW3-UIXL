@@ -5,9 +5,10 @@
 //     HUD (CR4ScriptedHud), its modules (CR4HudModuleBase), menus (CR4Menu) and popups (CR4Popup). Each writes the
 //     message to the TW3SE log through the native UIXL_Log of UIXL.dll; the first one of a game session also shows a
 //     notification, after the save is loaded.
-//   - Text entry (uixl.Input.capture): the runtime sends OnUixlCapture(on) to its menu. While a capture runs, the
-//     menus' OnInputHandled (the actions of the input hints, which the frame panel_common passes on with keys of its
-//     own) and the frame's hotkeys do nothing, and the menu's navigation is off; closing the menu ends it.
+//   - Text entry (uixl.Input.capture): the runtime sends OnUixlCapture(on) to its menu or popup. While a capture
+//     runs, the menus' OnInputHandled (the actions of the input hints, which the frame panel_common passes on with
+//     keys of its own) and the frame's hotkeys do nothing, and the menu's navigation is off; closing the menu or popup
+//     ends it.
 //   - The screen's resolution (uixl.Pixel): the runtime sends OnUixlScreen to the HUD, its menu or its popup, which
 //     answers with the position of the runtime's child "uixlScreen".
 //   - uixl.TextEntry: OnUixlText passes commands to UIXL.dll (native UIXL_Typing) and answers into the runtime's text
@@ -237,9 +238,44 @@ function UixlSetCaptures(n : int, menu : CR4MenuBase)
 	uixlCaptureMenu = menu;
 }
 
+// a popup counts its own captures: it can be open without a menu, and its count goes with it
+@addField(CR4Game)
+var uixlCapturePopup : CR4PopupBase;
+
+@addField(CR4PopupBase)
+var uixlCaptures : int;
+
+@addMethod(CR4Game)
+function UixlSetCapturePopup(popup : CR4PopupBase)
+{
+	uixlCapturePopup = popup;
+}
+
 function UIXL_Capturing() : bool
 {
-	return theGame.uixlCaptures > 0;
+	return theGame.uixlCaptures > 0 || (theGame.uixlCapturePopup && theGame.uixlCapturePopup.uixlCaptures > 0);
+}
+
+@addMethod(CR4PopupBase)
+event OnUixlCapture(on : bool)
+{
+	if (on)
+	{
+		uixlCaptures += 1;
+		theGame.UixlSetCapturePopup(this);
+	}
+	else if (uixlCaptures > 0)
+	{
+		uixlCaptures -= 1;
+	}
+	return true;
+}
+
+@wrapMethod(CR4PopupBase)
+function OnClosingPopup()
+{
+	uixlCaptures = 0;
+	return wrappedMethod();
 }
 
 @addMethod(CR4MenuBase)
@@ -300,20 +336,19 @@ function UixlTellFrame()
 
 // uixl.TextEntry: commands to UIXL.dll, which reads the keyboard, and to the game's on-screen keyboard. The answer goes
 // into the text field the runtime made for it, so it is there when the event returns
-@addMethod(CR4MenuBase)
-event OnUixlText(command : string)
+function UIXL_Text(command : string, keyboard : UixlKeyboard, movie : CScriptedFlashSprite)
 {
 	var field : CScriptedFlashTextField;
 	var answer : string;
 
 	if (command == "keyboard")
 	{
-		if (!uixlKeyboard || uixlKeyboard.done)
+		if (!keyboard || keyboard.done)
 		{
 			answer = "+";
-			if (uixlKeyboard)
+			if (keyboard)
 			{
-				answer += uixlKeyboard.result;
+				answer += keyboard.result;
 			}
 		}
 		else if (!theInput.IsVirtualKeyboardActive())
@@ -329,11 +364,24 @@ event OnUixlText(command : string)
 	{
 		answer = UIXL_Typing(command);
 	}
-	field = GetMenuFlash().GetChildFlashTextField("uixlText");
+	field = movie.GetChildFlashTextField("uixlText");
 	if (field)
 	{
 		field.SetText(answer);
 	}
+}
+
+@addMethod(CR4MenuBase)
+event OnUixlText(command : string)
+{
+	UIXL_Text(command, uixlKeyboard, GetMenuFlash());
+	return true;
+}
+
+@addMethod(CR4PopupBase)
+event OnUixlText(command : string)
+{
+	UIXL_Text(command, uixlKeyboard, GetPopupFlash());
 	return true;
 }
 
@@ -341,6 +389,20 @@ event OnUixlText(command : string)
 var uixlKeyboard : UixlKeyboard;
 
 @addMethod(CR4MenuBase)
+event OnUixlKeyboard(title : string, text : string)
+{
+	if (!uixlKeyboard)
+	{
+		uixlKeyboard = new UixlKeyboard in this;
+	}
+	uixlKeyboard.Open(title, text);
+	return true;
+}
+
+@addField(CR4PopupBase)
+var uixlKeyboard : UixlKeyboard;
+
+@addMethod(CR4PopupBase)
 event OnUixlKeyboard(title : string, text : string)
 {
 	if (!uixlKeyboard)

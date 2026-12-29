@@ -595,7 +595,7 @@ std::string uixl_script(const std::string& build_id, int errors, int conflicts,
 // the .as files below source -> out_swf (one DoABC block), with FFDec; UIXL's runtime is known but left out
 // runtime: the version of UIXL's runtime the mod needs; 0 = work it out (the result is written back)
 bool compile_mod(const std::string& source, const std::string& ffdec, const std::string& out_swf, int& runtime,
-                 std::string& error, std::string& ffdec_output);
+                 std::string& error, std::string& ffdec_output, std::vector<std::string>& warnings);
 struct NewHook {
     std::string out, mod;            // the mod folder, its name
     std::string file, cls, method;   // "hud", "red.game.witcher3.hud.Hud", "configUI"

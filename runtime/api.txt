@@ -85,6 +85,8 @@ uixl.Input.listenFor 1
 uixl.Input.onDevice 2
 uixl.Input.read 1
 uixl.KeyHints 3
+uixl.KeyHints.barAction 3
+uixl.KeyHints.barList 3
 uixl.KeyHints.show 3
 uixl.Log 1
 uixl.Log.EVENT 1
